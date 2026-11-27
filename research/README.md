@@ -1,6 +1,6 @@
 # Design taste: grounding for the vision session
 
-**Proposal: start with a reference someone actually shared. Point to one detail, explain what it does, then test whether that effect belongs in the new context.** A collection holds evidence, not commandments. This is research for the next conversation, not a settled vision or a build plan.
+**Historical research.** Start with a reference someone actually shared. A whole site can be the scope, or the share can point to one detail. Explain what you observe, then test whether its effect belongs in the new context. See the [approved vision](../STRATEGY.md#vision) and [on-demand craft vocabulary](../docs/craft-vocabulary.md) for the settled direction.
 
 ## Design, taste, and the two slides
 
@@ -8,7 +8,7 @@
 
 **Working definitions.** Design is the deliberate choice of form, behavior or sequence to create an experience under constraints. Taste is the cultivated ability to notice and compare choices, explain which effect works for you and why, and judge where that preference applies. Design asks whether a choice serves its purpose and audience; taste asks which qualities are worth choosing in that context. A preference does not override access, clarity or safety requirements. Art need not have a task or one intended reading to be worth looking at closely.
 
-**Brief evidence.** The first talk slide supplies a craft vocabulary: typography, hierarchy and layout, motion, and interaction. The second supplies the practice: “If you want taste, you have to eat” — play games, try other tools, look at beautiful things such as industrial design, learn motion design, watch more movies, then ask “Am I able to describe what I like?” The two slides do not establish where or how the captain saves references today. [Media and craft vocabulary](media.md) records the full slide vocabulary without treating it as a form to fill in.
+**Brief evidence.** The first talk slide supplies a craft vocabulary: typography, hierarchy and layout, motion, and interaction. The second supplies the practice: “If you want taste, you have to eat” — play games, try other tools, look at beautiful things such as industrial design, learn motion design, watch more movies, then ask “Am I able to describe what I like?” The two slides do not establish where or how the captain saves references today. [Media and craft vocabulary](media.md) records the visible slide vocabulary without treating it as a form to fill in.
 
 ## Three lenses, not three required answers
 
@@ -33,3 +33,5 @@ Pick the **one** lens that best explains the reaction. Use another only if it ch
 - Replay a real share and a real attempt to find it again. Where did it start? What did the pointer omit? Would someone else know what to inspect? Set the first capture and retrieval path from that evidence.
 - Compare one liked reference and one near miss. When should a crewmate propose an interpretation, and when should only the captain’s words travel? Ask what should remain a one-off rather than become a project rule.
 - Start with one private and one shareable example. Decide who may see the source, pointed detail and notes; what may be kept as a copy; and whether a source pointer alone is enough. Choose before committing to storage, integrations or an app surface.
+
+The [no-app trial](../docs/trial.md) follows this research with public capture, selected-only hand-off and search results.

@@ -1,6 +1,6 @@
 # How to look across media
 
-The right unit is the smallest part someone else can find and experience again. These are **suggested readings and pointers**, not required fields. The sources name established concepts or show examples; the questions and the proposed units are our interpretation. In each case, name a concrete choice and its effect before trying to borrow it.
+Follow the scope of the share: a whole work can be the unit, or the share can point to a part someone else can find and experience again. These are **suggested readings and pointers**, not required fields. The sources name established concepts or show examples; the questions and the proposed units are our interpretation. In each case, name a concrete choice and its effect before trying to borrow it.
 
 | Medium | What to notice | How to point to it |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ The right unit is the smallest part someone else can find and experience again. 
 
 ## Slide 1: vocabulary to reach for when plain words are not enough
 
-This is a transcription of the vocabulary on the supplied slide, not another set of checks. Typography and hierarchy usually help describe **form**, motion describes **time**, and interaction describes **agency**; a detail can cross lenses.
+This transcribes the visible words on the supplied slide. The [on-demand craft vocabulary](../docs/craft-vocabulary.md) goes beyond those words. Typography and hierarchy usually help describe **form**, motion describes **time**, and interaction describes **agency**; a detail can cross lenses.
 
 - **Typography:** kerning, tracking, leading, x-height, type scale, line length, tabular numbers.
 - **Hierarchy and layout:** information hierarchy, visual weight, optical center, negative space, proximity, alignment, grid.
