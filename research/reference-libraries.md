@@ -1,0 +1,24 @@
+# How references are kept, shared and found again
+
+**Evidence scope.** This is a read of public product and help pages, not signed-in testing, a pricing comparison, or evidence of the captain’s habits. The strongest sources describe what a product supports, not what its users prefer. The proposed implications are separate below.
+
+## Documented practices
+
+Nielsen Norman Group’s illustrated [mood-board workflow](https://www.nngroup.com/articles/mood-boards/) shows people gathering mixed references, arranging them around a theme, and sharing the rationale as well as the images. It describes using notes to mark both what to take away and what to avoid. That is evidence for shared interpretation as a separate step, not a reason to classify everything at capture. The [W3C media-fragments specification](https://www.w3.org/TR/media-frags/) defines time and region locators for supported media; a timestamp or a region described in words is still useful when the source or player cannot open directly at the detail.
+
+| Library | Documented capture, retrieval and sharing | Inference for taste |
+| --- | --- | --- |
+| **Are.na** | Save links, text, media and files as blocks; arrange and search them in channels. A block can belong to several channels. Channel access and collaboration are configurable, and channel contents can be exported. [About Are.na](https://www.are.na/about) | Keep a reference independent of the reasons or projects it serves. Group by a question, such as “How does selection stay legible?”, not just by file type. |
+| **Cosmos** | Save while browsing or upload images, videos and notes as elements. Put elements in collections and find related imagery via visual similarity or color. Collections can be private; the help page documents inviting collaborators via a link with Premium. [Product overview](https://www.cosmos.so/) · [Saving and organizing](https://help.cosmos.so/en/articles/17508514-saving-and-organizing/) | Browsing should help put references side by side; a color match is not evidence that two references solve the same problem. |
+| **mymind** | Save without choosing a folder; the product describes associative search by cues such as color, keyword or date. It offers tags and Spaces, but the help page documents temporary sharing links for individual cards rather than shared Spaces. [Overview](https://mymind.com/) · [Organizing](https://mymind.helpscoutdocs.com/category/122-organizing) · [Why can’t I share Spaces?](https://mymind.helpscoutdocs.com/article/86-why-cant-i-share-spaces) | Let capture be private and fast. Treat sending a specific finding as a separate choice from revealing a collection or granting access to it. |
+| **Eagle** | The desktop library supports bookmarks, image and screenshot capture, folders, tags, notes and image markup. Export selected assets as files or an Eaglepack; Eagle documents retaining item tags, but not tag groups, on package transfer. [Features](https://en.eagle.cool/) · [Extension](https://en.eagle.cool/extensions) · [Bookmarks](https://en.eagle.cool/support/article/save-webpage-bookmarks) · [Eaglepack](https://en.eagle.cool/support/article/import-exporting-eaglepacks) | Prefer a portable pointer plus an optional permitted preview or copy. Preserve the original source and context even when exporting a selected subset. |
+
+## Proposed minimum: reference, pointer, notes
+
+- **Reference:** what was shared and where it came from. Keep the original link, file or named work, with creator and edition when known. Make the fast path usable with just that input and any note that came with it. A dead link should not erase the known title, attribution or note.
+- **Pointer:** which part to revisit. Add a locator only when useful: a time range, still-image region, named passage, or action and state. One reference can have several pointers; one can be shared without handing over the whole library.
+- **Notes:** why this matters, in someone’s own words. Preserve authorship and distinguish the sharer’s reaction, an observer’s reading and an explicitly confirmed preference. A note can be added later; captions or generated labels may help search but cannot turn an interpretation into the captain’s preference.
+
+**Test before expanding.** Can another person find the exact moment from the pointer? Can the captain find it again from the words they remember, without recreating a rigid tag tree? Can the crew carry the effect into one actual design decision without seeing unrelated private context? Start with source, title and note search if those answer the real retrieval examples. Defer automatic classification, cloud sync, public feeds, bulk imports and in-app annotation editors until there is evidence they solve an actual problem; the storage and visibility rules are for the vision session to settle.
+
+[Back to the framework](README.md)

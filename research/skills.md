@@ -1,0 +1,20 @@
+# Design and UX skill survey
+
+**Recommendation:** keep links to a few specific skills, not a bundled design system. The project’s own runbook should own reference intake, whose words count as a preference, and when to confirm a rule. The outside skills address narrower jobs once a reference or a design exists.
+
+## Pointers
+
+| Skill at reviewed revision | What the source does | Proposed use and limit |
+| --- | --- | --- |
+| [Learn Taste — Emil Kowalski](https://raw.githubusercontent.com/emilkowalski/skills/64eb3deb9a5fbfa041faf783e0bc3fd635872e9c/skills/learn-taste/SKILL.md) | Turns explicit design corrections into scoped rules, labels inferred reasons, and proposes rules before writing them. It does not change component code. | Best reference for **after critique**. Borrow the traceability and confirmation pattern. Do not adopt its transcript-search recipe or assume that a one-off choice should become a rule. |
+| [Animation Vocabulary — Emil Kowalski](https://raw.githubusercontent.com/emilkowalski/skills/64eb3deb9a5fbfa041faf783e0bc3fd635872e9c/skills/animation-vocabulary/SKILL.md) | Looks up terms for described web motion, including easing, continuity of elements and origin-aware animation. It is for naming, not designing or building. | Use **when describing a pointed moment**. Keep the plain-language effect and actual pointer; a label is not evidence a motion choice is appropriate. Use film and game language for those media instead of forcing UI terms onto them. |
+| [Frontend Design — Anthropic](https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/frontend-design/SKILL.md) | Grounds visual direction in the actual audience, subject and content, and offers typography, layout and self-critique guidance for web frontends. | Optional **when exploring a visual direction**. Do not make distinctiveness the default for task-heavy tools or let the skill override an established design system or a confirmed preference. |
+| [Web Design Guidelines — Vercel](https://raw.githubusercontent.com/vercel-labs/agent-skills/5a37a6329fbad3666c3207392a6a7c0110e92efb/skills/web-design-guidelines/SKILL.md) | Reviews web UI code against a bundled snapshot of [interface guidelines](https://raw.githubusercontent.com/vercel-labs/agent-skills/5a37a6329fbad3666c3207392a6a7c0110e92efb/skills/web-design-guidelines/references/command.md) and reports findings by file and line. | Use **after a web design takes shape**, as a quality check separate from taste. Pair it with real keyboard, state and viewport checks; use platform guidance rather than this audit for native UI. |
+
+## What to store or skip
+
+- **Store:** source links pinned to revisions and a one-line trigger for each. Start with *Learn Taste* and *Animation Vocabulary*; the visual direction and audit skills are conditional. Link to the sources from the future skill rather than copying their host-specific instructions. Keep confirmed local preferences, with their reason and scope, separate from this reading list.
+- **Skip for now:** [Impeccable](https://raw.githubusercontent.com/pbakaus/impeccable/2fc5e1459efbbf06d92c7306517c286bf12490cf/.claude/skills/impeccable/SKILL.md) bundles design, critique and audit and describes a launcher that can download a binary. Its remit overlaps this shortlist. Reconsider only if a real review needs its broader playbooks; the launcher and dependencies were not run or reviewed for adoption.
+- **Licensing and fit:** Emil’s skills have an [MIT license](https://raw.githubusercontent.com/emilkowalski/skills/64eb3deb9a5fbfa041faf783e0bc3fd635872e9c/LICENSE); Anthropic’s frontend skill includes [Apache 2.0 terms](https://raw.githubusercontent.com/anthropics/skills/e4bb5d960d87126ff3b3a8af1a104b7db67560ba/skills/frontend-design/LICENSE.txt). No redistribution terms were verified for Vercel’s skill at the inspected revision; keep it link-only. Candidates came from the [skills.sh catalog](https://www.skills.sh/search?q=web+design) and were checked against their source, not ranked by popularity. Nothing was installed, copied into the project, or run.
+
+[Back to the framework](README.md)
