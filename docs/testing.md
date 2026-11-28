@@ -1,0 +1,44 @@
+# Checking Taste
+
+## Core tests
+
+`./scripts/test.sh` runs the TasteCore tests with the Command Line Tools' Testing framework. Each suite names the agreed rule it guards:
+
+- **Saving:** the original is kept byte for byte, a bare name is not guessed, a skill link keeps its source, path and ref, a video link keeps its moment, and paths outside a reference are refused.
+- **Capture verdicts:** a page is complete only when the capture reached its bottom, and a page past 16,000 px says where it ended.
+- **Sharing:** only the chosen reference is shared, copies need permission and match the original, and notes stay out unless included.
+- **Labels:** only craft-vocabulary words survive, removed words stay out, and a reference kept off Claude is never sent.
+- **Backup:** a restore gives back the same original, and a damaged export restores nothing.
+- **Filter pills:** two kinds show both kinds, a craft label or detail narrows them, and only pills some reference carries are offered.
+
+## Browser add-on in throwaway profiles
+
+`e2e/addon-check.mjs` opens a real browser with a new empty profile and loads the add-on. It saves a public page and reads the result back from a running Taste. It never opens your own browser profiles.
+
+```sh
+cd e2e && npm install && cd ..
+TASTE_HOME=/path/to/empty/folder TASTE_DEV=1 build/Taste.app/Contents/MacOS/Taste &
+node e2e/addon-check.mjs chrome https://www.diabrowser.com/ /path/to/scratch
+node e2e/addon-check.mjs brave https://www.diabrowser.com/ /path/to/scratch
+node e2e/addon-check.mjs firefox https://www.diabrowser.com/ /path/to/scratch
+```
+
+A browser grants the add-on's activeTab permission only for a real key press or click. So the check loads a copy of the add-on that also asks for every site, and that starts a save when a page whose address ends in `#taste-check` finishes loading. The saving code is the add-on's own. The check passes when Taste names the right browser, keeps a complete visible screen, and keeps a whole page that is complete or marked incomplete.
+
+Arc cannot be driven this way, so it is checked by hand below.
+
+## Checks that need a person
+
+1. **The real shortcut.** In Arc, Chrome, Brave and Firefox, install the add-on as the README says. Open a public page and press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd>. Taste should show the page within a second, with its link, then the visible screen, then the whole page. The badge should read OK.
+2. **Live craft labels.** With labels on and a daily limit set, save a public page. Within a minute, craft words from the vocabulary should appear on it. This spends requests from the Claude plan on this Mac.
+3. **A share read on another computer.** Prepare a share of one reference with one copy. Hand only the prepared folder to a reader on another computer. The reader should identify the reference, the part to study and the note without opening Taste. The picture's SHA-256 should match the one in `share.txt`.
+
+## Interface copy
+
+The installed Taste Skill's copy checker reads exported public-sample views of the app:
+
+```sh
+node .agents/skills/design-taste-frontend/scripts/copy-lint.mjs exported-views/*.html --kind software
+```
+
+Run it only on views of a library holding public examples, never on private library contents.
