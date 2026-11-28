@@ -10,6 +10,7 @@
 - **Labels:** only craft-vocabulary words survive, removed words stay out, and a reference kept off Claude is never sent.
 - **Backup:** a restore gives back the same original, and a damaged export restores nothing.
 - **Filter pills:** two kinds show both kinds, a craft label or detail narrows them, and only pills some reference carries are offered.
+- **Live cards:** a saved clip plays in its card, a moving GIF or SVG is told from a still picture, a website with no recording shows its still and does not claim to move, and code shows its opening lines. The test files are in `app/Tests/Fixtures`.
 
 ## Browser add-on in throwaway profiles
 
@@ -30,8 +31,9 @@ Arc cannot be driven this way, so it is checked by hand below.
 ## Checks that need a person
 
 1. **The real shortcut.** In Arc, Chrome, Brave and Firefox, install the add-on as the README says. Open a public page and press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd>. Taste should show the page within a second, with its link, then the visible screen, then the whole page. The badge should read OK.
-2. **Live craft labels.** With labels on and a daily limit set, save a public page. Within a minute, craft words from the vocabulary should appear on it. This spends requests from the Claude plan on this Mac.
-3. **A share read on another computer.** Prepare a share of one reference with one copy. Hand only the prepared folder to a reader on another computer. The reader should identify the reference, the part to study and the note without opening Taste. The picture's SHA-256 should match the one in `share.txt`.
+2. **Live cards with Reduce Motion.** Turn on Reduce Motion in System Settings, Accessibility, Display. Moving cards should hold a still with a play control, and pressing it should play only that card.
+3. **Live craft labels.** With labels on and a daily limit set, save a public page. Within a minute, craft words from the vocabulary should appear on it. This spends requests from the Claude plan on this Mac.
+4. **A share read on another computer.** Prepare a share of one reference with one copy. Hand only the prepared folder to a reader on another computer. The reader should identify the reference, the part to study and the note without opening Taste. The picture's SHA-256 should match the one in `share.txt`.
 
 ## Interface copy
 

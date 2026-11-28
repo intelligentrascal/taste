@@ -165,3 +165,27 @@ fieldset.choices legend{padding:0;margin-bottom:7px;font-weight:650}
 .choice-pill:has(input:checked){background:var(--accent);border-color:var(--accent);color:var(--on)}
 .choice-pill:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:3px}
 h1[tabindex="-1"]:focus{outline:none}
+
+/* Live cards: the card shows the thing itself. A clip, moving picture or page plays while it is on screen. */
+.thumb.live{position:relative}
+.thumb.live video,.thumb.live canvas,.thumb.live img,.thumb.live iframe{position:absolute;inset:0;width:100%;height:100%}
+.thumb.live video{object-fit:cover}
+.thumb.contain.live canvas,.thumb.contain.live img{object-fit:contain;padding:8px}
+.thumb[data-live=animated] img{opacity:0}
+.thumb[data-live=animated].playing img,.thumb[data-live=animated]:not([data-still]) img{opacity:1}
+.thumb[data-live=animated].playing canvas{opacity:0}
+/* A saved page is drawn at a desktop width and scaled to the card, held still to pointers so the card opens. */
+.thumb.page{background:#fff;place-items:start}
+.thumb.page iframe{width:400%;height:400%;border:0;transform:scale(.25);transform-origin:0 0;pointer-events:none}
+.thumb.type-font>span{display:grid;gap:4px;padding:0 14px;max-width:100%}
+.thumb.type-font .family{font-size:30px;line-height:1.05;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thumb.type-font .glyphs{font-size:17px;color:var(--sub)}
+.thumb.excerpt{place-items:start;background:#2b2017}
+.thumb.excerpt pre{margin:0;padding:10px 12px;font:10.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f3e6cf;text-align:left;white-space:pre;overflow:hidden;width:100%;height:100%;
+  -webkit-mask-image:linear-gradient(#000 70%,transparent)}
+.live-toggle{display:none;position:absolute;left:8px;bottom:8px;z-index:2;width:32px;height:32px;place-items:center;border-radius:99px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0}
+.live-toggle svg{width:14px;height:14px;fill:currentColor}
+.live-toggle .pause,.live-toggle[aria-pressed=true] .play{display:none}
+.live-toggle[aria-pressed=true] .pause{display:inline}
+/* The script sets .calm from Reduce Motion, so the play control and the held stills follow one switch. */
+.calm .live-toggle{display:grid}

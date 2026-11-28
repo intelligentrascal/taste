@@ -84,6 +84,8 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
         }
     }
 
+    static let stillStyle = "<style>*,*::before,*::after{animation-play-state:paused!important;transition:none!important}</style>"
+
     static func resolve(_ url: URL, library: Library) -> (URL, String)? {
         let parts = url.path.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
         guard let first = parts.first else { return nil }
@@ -124,7 +126,12 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
             headers["Content-Range"] = "bytes \(start)-\(end)/\(size)"
         }
         try? handle.seek(toOffset: UInt64(start))
-        let data = size == 0 ? Data() : ((try? handle.read(upToCount: end - start + 1)) ?? Data())
+        var data = size == 0 ? Data() : ((try? handle.read(upToCount: end - start + 1)) ?? Data())
+        // A paused card asks for the page held at its first frame; the saved file is not changed.
+        // The style goes last, since anything before a doctype would put the page in quirks mode.
+        if type == "text/html" && url.path.hasPrefix("/file/") && url.query == "still" && status == 200 {
+            data += Data(SchemeHandler.stillStyle.utf8)
+        }
         headers["Content-Length"] = String(data.count)
         task.didReceive(HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!)
         task.didReceive(data)

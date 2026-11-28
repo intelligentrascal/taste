@@ -66,13 +66,24 @@ final class TasteAPI {
             "id": r.id, "kind": r.kind.rawValue, "kindLabel": r.kind == .asset ? (r.asset?.assetKind.capitalized ?? "Asset") : r.kind.label,
             "title": r.title, "savedAt": jsonObject(r.savedAt), "status": status(r), "description": r.description ?? "",
         ]
-        if let t = r.thumbnailFile { out["thumb"] = "taste://app/file/\(r.id)/\(t)" }
+        out["preview"] = preview(r)
         if let u = r.url { out["url"] = u }
-        if r.kind == .font, let o = r.original { out["fontFile"] = "taste://app/file/\(r.id)/\(o.file)"; out["fontFamily"] = r.font?.family ?? r.title }
-        if r.kind == .video, let o = r.original { out["video"] = "taste://app/file/\(r.id)/\(o.file)" }
         if let c = r.crewFind { out["crewFind"] = c.from }
         if let p = r.parent { out["parent"] = p }
         return out
+    }
+
+    func preview(_ r: Reference) -> [String: Any] {
+        let file = { (f: String) in "taste://app/file/\(r.id)/\(f)" }
+        switch CardPreview.of(r, in: library) {
+        case .clip(let f): return ["kind": "clip", "src": file(f)]
+        case .animatedPicture(let f): return ["kind": "animated", "src": file(f)]
+        case .picture(let f): return ["kind": "picture", "src": file(f)]
+        case .specimen(let f, let family): return ["kind": "specimen", "src": file(f), "family": family]
+        case .page(let f): return ["kind": "page", "src": file(f)]
+        case .excerpt(let text): return ["kind": "excerpt", "text": text]
+        case .none: return ["kind": "none"]
+        }
     }
 
     func status(_ r: Reference) -> String {
@@ -100,7 +111,7 @@ final class TasteAPI {
         case .skill: return r.skill?.commit != nil ? "Version kept" : "Version not resolved"
         case .name: return "Name only"
         case .asset: return "\(r.asset?.format ?? "File") · from a saved page"
-        case .image: return r.crewFind != nil ? "Crew find" : (r.original?.contentType == "image/gif" ? "GIF" : "Picture")
+        case .image: return r.crewFind != nil ? "Crew find" : (CardPreview.of(r, in: library).moves ? "Moving picture" : "Picture")
         case .code: return "Code"
         case .file: return "File"
         }

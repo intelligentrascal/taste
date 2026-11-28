@@ -67,15 +67,98 @@ async function loadList() {
   state.list = await call('list', { query: state.query, filter: { kind: [...f.kind], trait: [...f.trait], label: [...f.label] } });
 }
 
+const PLAY_MARK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="play" d="M5 3.5v9l7.5-4.5z"/><path class="pause" d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z"/></svg>';
+const playToggle = (i) => `<button class="live-toggle" data-live-toggle aria-pressed="false" aria-label="Play ${esc(i.title)}">${PLAY_MARK}</button>`;
+
+// A card shows the thing itself: a clip or moving picture plays, a font sets its own name, a page draws.
 function thumb(i) {
-  if (i.kind === 'font' && i.fontFile) {
-    return `<div class="thumb type-font"><style>@font-face{font-family:"f-${i.id}";src:url("${fileUrl(i.fontFile)}")}</style><span style="font-family:'f-${i.id}'">Aa Bb Cc</span></div>`;
+  const p = i.preview || { kind: 'none' };
+  const src = p.src ? esc(fileUrl(p.src)) : '';
+  switch (p.kind) {
+    case 'clip':
+      return `<div class="thumb live" data-live="clip" data-key="${src}"><video data-src="${src}" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>${playToggle(i)}</div>`;
+    case 'animated':
+      return `<div class="thumb contain live" data-live="animated" data-key="${src}"><canvas aria-hidden="true"></canvas><img data-src="${src}" alt="" draggable="false" data-thumb="${i.id}">${playToggle(i)}</div>`;
+    case 'page':
+      return `<div class="thumb live page" data-live="page" data-key="${src}"><iframe data-src="${src}" sandbox="" tabindex="-1" aria-hidden="true" title=""></iframe>${playToggle(i)}</div>`;
+    case 'specimen':
+      return `<div class="thumb type-font"><style>@font-face{font-family:"f-${i.id}";src:url("${src}")}</style><span style="font-family:'f-${i.id}'"><span class="family">${esc(p.family)}</span><span class="glyphs">Aa Bb Cc 0123</span></span></div>`;
+    case 'excerpt':
+      return `<div class="thumb excerpt"><pre aria-hidden="true">${esc(p.text)}</pre></div>`;
+    case 'picture':
+      return `<div class="thumb${i.kind === 'asset' || i.kind === 'image' ? ' contain' : ''}"><img src="${src}" alt="" loading="lazy" draggable="false" data-thumb="${i.id}"></div>`;
   }
-  if (i.thumb) return `<div class="thumb${i.kind === 'asset' || i.kind === 'image' ? ' contain' : ''}"><img src="${esc(fileUrl(i.thumb))}" alt="" loading="lazy" draggable="false" data-thumb="${i.id}"></div>`;
-  if (i.kind === 'video' && i.video) return `<div class="thumb"><video src="${esc(fileUrl(i.video))}#t=0.1" preload="metadata" muted aria-hidden="true"></video></div>`;
-  const text = { repository: i.title, skill: 'Source + version', name: i.title, code: '</>', html: 'HTML', file: 'File' }[i.kind] || i.title;
+  const text = { repository: i.title, skill: 'Source + version', name: i.title, file: 'File' }[i.kind] || i.title;
   return `<div class="thumb type-text">${esc(text)}</div>`;
 }
+
+// ---------- live cards ----------
+// Only cards on screen play, so a full library stays smooth. Under Reduce Motion a card holds a still
+// until its own play control is pressed.
+const live = {
+  near: new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) liveLoad(e.target); }), { rootMargin: '300px 0px' }),
+  seen: new IntersectionObserver((es) => es.forEach((e) => { e.target.dataset.seen = e.isIntersecting ? '1' : ''; liveSync(e.target); }), { threshold: 0.35 }),
+};
+
+function liveLoad(el) {
+  if (el.dataset.loaded) return;
+  el.dataset.loaded = '1';
+  if (el.dataset.live === 'clip') {
+    const v = el.querySelector('video');
+    v.src = v.dataset.src; v.preload = 'auto';
+  } else if (el.dataset.live === 'animated') {
+    // The first frame is drawn once, so a paused picture is a true still and not a blank.
+    const img = el.querySelector('img'), canvas = el.querySelector('canvas');
+    img.onload = () => {
+      if (!el.dataset.still) {
+        canvas.width = img.naturalWidth || 300; canvas.height = img.naturalHeight || 150;
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        el.dataset.still = '1';
+      }
+      liveSync(el);
+    };
+    img.src = img.dataset.src;
+    return;
+  }
+  liveSync(el);
+}
+
+function livePlaying(el) {
+  return el.dataset.seen === '1' && !document.hidden && (!reduceMotion.matches || el.dataset.userPlay === '1');
+}
+
+function liveSync(el) {
+  if (!el.dataset.loaded) return;
+  const play = livePlaying(el);
+  el.classList.toggle('playing', play);
+  const t = el.querySelector('[data-live-toggle]');
+  if (t) { t.setAttribute('aria-pressed', String(el.dataset.userPlay === '1')); t.setAttribute('aria-label', `${el.dataset.userPlay === '1' ? 'Pause' : 'Play'} ${t.getAttribute('aria-label').replace(/^(Play|Pause) /, '')}`); }
+  if (el.dataset.live === 'clip') {
+    const v = el.querySelector('video');
+    if (play) { const p = v.play(); if (p) p.catch(() => {}); } else v.pause();
+  } else if (el.dataset.live === 'animated') {
+    const img = el.querySelector('img');
+    // A GIF cannot be paused, so a paused picture drops its source and shows the drawn first frame.
+    if (play && !img.getAttribute('src')) img.src = img.dataset.src;
+    if (!play && el.dataset.still && img.getAttribute('src')) img.removeAttribute('src');
+  } else if (el.dataset.live === 'page') {
+    // A page's own CSS motion cannot be paused from outside its sandbox, so a paused page is reloaded held still.
+    const f = el.querySelector('iframe');
+    const want = play ? f.dataset.src : `${f.dataset.src}?still`;
+    if (f.getAttribute('src') !== want) f.src = want;
+  }
+}
+
+function liveWatch(root) {
+  for (const el of root.querySelectorAll('.thumb[data-live]')) { live.near.observe(el); live.seen.observe(el); }
+}
+function liveSyncAll() {
+  document.documentElement.classList.toggle('calm', reduceMotion.matches);
+  document.querySelectorAll('.thumb[data-live]').forEach(liveSync);
+}
+document.addEventListener('visibilitychange', liveSyncAll);
+reduceMotion.addEventListener('change', liveSyncAll);
+liveSyncAll();
 
 function tile(i) {
   const why = state.query && i.reasons && i.reasons.length ? `<p class="why">Matched ${esc(i.reasons.join('; '))}</p>` : '';
@@ -233,7 +316,14 @@ function results() {
   const wrap = document.getElementById('listing-wrap');
   const none = filtered && !state.query ? '<p class="notice">No reference has every pill that is on. Turn one off, or clear all.</p>'
     : `<p class="notice">Nothing matches “${esc(state.query)}”${filtered ? ' with these pills' : ''}. Try a word you would use to describe it, or a part of its link.</p>`;
+  // A card that stays keeps its playing preview, so a filter change or a capture update does not restart it.
+  const kept = new Map([...wrap.querySelectorAll('.card[data-ref] .thumb[data-live]')].map((t) => [`${t.closest('.card').dataset.ref}|${t.dataset.key}`, t]));
   wrap.innerHTML = items.length ? `<div class="listing" id="listing">${items.map(tile).join('')}</div>` : none;
+  for (const t of wrap.querySelectorAll('.thumb[data-live]')) {
+    const old = kept.get(`${t.closest('.card').dataset.ref}|${t.dataset.key}`);
+    if (old) { live.near.unobserve(old); live.seen.unobserve(old); t.replaceWith(old); }
+  }
+  liveWatch(wrap);
   playListing(before, wrap);
 }
 
@@ -636,6 +726,7 @@ app.addEventListener('click', async (e) => {
   try {
     if (t.dataset.open) { e.preventDefault(); return open(t.dataset.open, t); }
     if (t.dataset.pill) return togglePill(t);
+    if (t.hasAttribute('data-live-toggle')) { const el = t.closest('.thumb'); el.dataset.userPlay = el.dataset.userPlay === '1' ? '' : '1'; return liveSync(el); }
     if (t.dataset.external) { e.preventDefault(); return call('openExternal', { url: t.dataset.external }); }
     if (t.dataset.tab) { if (state.carry) state.carry.cancel(); state.tab = t.dataset.tab; await render({}); document.getElementById('tab-' + state.tab).focus(); return; }
     if (t.dataset.removeLabel) { await call('update', { id: state.id, removeLabel: t.dataset.removeLabel }); say(`Removed ${t.dataset.removeLabel}.`); await render({}); return; }
