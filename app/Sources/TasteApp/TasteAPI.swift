@@ -456,7 +456,7 @@ final class TasteAPI {
 
     func suggest(_ p: [String: Any]) -> [String: Any] {
         let ask = (p["ask"] as? String) ?? ""
-        let result = Search.run(ask, in: library.all())
+        let result = Search.run(ask, in: library.all(), pastedText: library.pastedText)
         let byId = Dictionary(uniqueKeysWithValues: library.all().map { ($0.id, $0) })
         let items: [[String: Any]] = result.hits.prefix(8).compactMap { hit in
             guard let r = byId[hit.id] else { return nil }

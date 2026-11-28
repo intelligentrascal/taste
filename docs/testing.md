@@ -5,7 +5,7 @@
 `./scripts/test.sh` runs the TasteCore tests with the Command Line Tools' Testing framework. Each suite names the agreed rule it guards:
 
 - **Saving:** the original is kept byte for byte, a bare name is not guessed, a skill link keeps its source, path and ref, a video link keeps its moment, and paths outside a reference are refused.
-- **Manual clipboard input:** split a paste only when each nonblank line is a link; otherwise persist the verbatim text as an inert original.
+- **Manual clipboard input:** split a paste only when each nonblank line is a link; otherwise persist the verbatim text as an inert original. Search finds that reference by words in the original.
 - **Capture verdicts:** a page is complete only when the capture reached its bottom, and a page past 16,000 px says where it ended.
 - **Sharing:** only the chosen reference is shared, copies need permission and match the original, and notes stay out unless included.
 - **Labels:** only craft-vocabulary words survive, removed words stay out, and a reference kept off Claude is never sent.
