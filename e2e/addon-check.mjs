@@ -1,0 +1,109 @@
+// Checks the Save to Taste add-on in a throwaway profile of a real browser against a running Taste.
+//
+//   node e2e/addon-check.mjs <chrome|brave|firefox> <public page url> <scratch folder>
+//
+// Taste must already be running (any library; a disposable one in TASTE_HOME is best). The browser opens with a
+// new empty profile inside the scratch folder and never touches the person's own profiles.
+//
+// A browser grants activeTab only for a real key press or click, which automation cannot make. So this check loads
+// a copy of the add-on that also asks for every site and starts a save when a tab finishes loading a page whose
+// address ends in #taste-check. The saving code itself is the add-on's own, unchanged. The real key press is
+// checked by hand (docs/testing.md).
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer-core';
+
+const [browserName, pageUrl, scratch] = process.argv.slice(2);
+const apps = {
+  chrome: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  brave: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+  firefox: '/Applications/Firefox.app/Contents/MacOS/firefox',
+};
+if (!apps[browserName] || !pageUrl || !scratch) {
+  console.error('Usage: node e2e/addon-check.mjs <chrome|brave|firefox> <public page url> <scratch folder>');
+  process.exit(2);
+}
+const TASTE = 'http://127.0.0.1:47811';
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+async function hello() {
+  const res = await fetch(`${TASTE}/v1/hello`).catch(() => null);
+  if (!res || !res.ok) throw new Error('Taste is not running on this Mac.');
+}
+
+function addonCopy() {
+  const dir = path.join(scratch, `addon-${browserName}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.cpSync(path.join(repo, 'extension'), dir, { recursive: true });
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  manifest.host_permissions = [...manifest.host_permissions, '<all_urls>'];
+  manifest.permissions = [...new Set([...manifest.permissions, 'tabs'])];
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  fs.appendFileSync(path.join(dir, 'background.js'), `
+// A page can report that it finished loading more than once; one check makes one save.
+const tasteChecked = new Set();
+api.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.status !== 'complete' || !tab.url || !tab.url.endsWith('#taste-check') || tasteChecked.has(tabId)) return;
+  tasteChecked.add(tabId);
+  saveTab(tab);
+});
+`);
+  return dir;
+}
+
+// Reads Taste's library through the add-on's own door: a save session's answers are the evidence.
+async function findSave(url, since) {
+  const deadline = Date.now() + 180000;
+  while (Date.now() < deadline) {
+    const res = await fetch(`${TASTE}/api/list`, { method: 'POST', body: JSON.stringify({ query: '' }) }).catch(() => null);
+    if (!res || !res.ok) throw new Error('Taste is not running in check mode (TASTE_DEV=1), so its library cannot be read.');
+    const { result } = await res.json();
+    const item = result.items.find((i) => i.url === url && i.savedAt >= since);
+    if (item) {
+      const got = await (await fetch(`${TASTE}/api/get`, { method: 'POST', body: JSON.stringify({ id: item.id }) })).json();
+      const r = got.result.reference;
+      if (!r.captures.some((c) => c.state === 'pending')) return r;
+    }
+    await new Promise((ok) => setTimeout(ok, 1000));
+  }
+  throw new Error('No finished save reached Taste within three minutes.');
+}
+
+await hello();
+const addon = addonCopy();
+const profile = path.join(scratch, `profile-${browserName}`);
+fs.rmSync(profile, { recursive: true, force: true });
+fs.mkdirSync(profile, { recursive: true });
+const since = new Date().toISOString();
+const isFirefox = browserName === 'firefox';
+const browser = await puppeteer.launch({
+  browser: isFirefox ? 'firefox' : 'chrome',
+  executablePath: apps[browserName],
+  headless: false,
+  userDataDir: profile,
+  pipe: !isFirefox,
+  enableExtensions: isFirefox ? undefined : [addon],
+  defaultViewport: null,
+  args: isFirefox ? ['--width=1280', '--height=900'] : ['--window-size=1280,900', '--no-first-run', '--no-default-browser-check'],
+});
+try {
+  if (isFirefox) await browser.installExtension(addon);
+  const page = (await browser.pages())[0] || (await browser.newPage());
+  const target = `${pageUrl}#taste-check`;
+  await page.goto(target, { waitUntil: 'load', timeout: 60000 });
+  const r = await findSave(target, since);
+  const visible = r.captures.find((c) => c.kind === 'visible');
+  const whole = r.captures.find((c) => c.kind === 'wholePage');
+  const summary = {
+    browser: browserName, savedFrom: r.savedFrom, title: r.title, url: r.url,
+    visible: visible && { state: visible.state, width: visible.width, height: visible.height, detail: visible.detail },
+    wholePage: whole && { state: whole.state, width: whole.width, height: whole.height, detail: whole.detail },
+    assets: r.pageAssets ? `${r.pageAssets.state}, ${r.pageAssets.candidates.length} listed` : 'none',
+  };
+  console.log(JSON.stringify(summary, null, 2));
+  const ok = r.savedFrom === browserName && visible && visible.state === 'complete' && whole && ['complete', 'incomplete'].includes(whole.state);
+  process.exitCode = ok ? 0 : 1;
+} finally {
+  await browser.close();
+}

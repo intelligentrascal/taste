@@ -1,0 +1,785 @@
+'use strict';
+// Taste's interface. Every change goes through call(); the Mac side owns the library files.
+
+const app = document.getElementById('app');
+const announcer = document.getElementById('announcer');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const inWindow = location.protocol === 'taste:';
+const MARK = '<path d="M13 24c30-37 72-21 84 13 11 37 47 40 61 11M11 43c18 33 51 37 76 12 20-21 47-26 66-4M9 62c38-20 51 1 75 11 23 11 53 2 72-13" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="63" cy="36" r="7" fill="currentColor"/>';
+
+async function call(method, params = {}) {
+  if (inWindow) return window.webkit.messageHandlers.taste.postMessage({ method, params });
+  const res = await fetch('/api/' + method, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params) });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error || 'Taste could not do that.');
+  return body.result;
+}
+
+const fileUrl = (u) => (u && !inWindow ? u.replace('taste://app/', '/') : u);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const say = (s) => { announcer.textContent = s; };
+const check = (b) => (b ? ' checked' : '');
+const mark = (cls = 'art') => `<svg class="${cls}" viewBox="0 0 168 85" aria-hidden="true">${MARK}</svg>`;
+const fmtDate = (iso) => { try { return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return ''; } };
+const fmtTime = (iso) => { try { return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } };
+
+function toast(text) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = text; t.setAttribute('role', 'status');
+  document.body.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+// ---------- state ----------
+const state = {
+  page: 'library', id: '', route: [], query: '', filter: { kind: new Set(), trait: new Set(), label: new Set() }, picked: new Set(), tab: 'visible', session: '',
+  list: { items: [], total: 0, pills: [], tie: false }, ref: null, outcome: '', saveDraft: '', saveCrew: false, saveCrewFrom: '', saveOff: false,
+  assetPicks: new Set(), assetResult: null, share: null, prepared: null, suggestAsk: '', suggestions: null, suggestPicks: new Set(),
+  markRect: null, settings: null, lastOpened: '',
+};
+
+function chrome(path, right = '') {
+  const back = state.route.length ? '<button class="btn" data-do="back" id="back">Back</button>' : mark('glyph');
+  return `<header class="chrome"><div class="path">${back}<span>${path}</span></div><div class="row">${right}</div></header>`;
+}
+function lead(eyebrow, title, text, art = true) {
+  return `<div class="lead"><div><div class="eyebrow">${esc(eyebrow)}</div><h1 tabindex="-1">${esc(title)}</h1>${text ? `<p>${text}</p>` : ''}</div>${art ? mark() : ''}</div>`;
+}
+
+function go(page, id = state.id, extra = {}) {
+  state.route.push({ page: state.page, id: state.id, tab: state.tab, focus: document.activeElement && document.activeElement.id });
+  state.page = page; state.id = id; Object.assign(state, extra);
+  return render({ focusLead: true });
+}
+async function back() {
+  const prev = state.route.pop();
+  if (!prev) return;
+  state.page = prev.page; state.id = prev.id; state.tab = prev.tab;
+  await render({});
+  const el = prev.focus && document.getElementById(prev.focus);
+  if (el) el.focus();
+}
+
+// ---------- library ----------
+async function loadList() {
+  const f = state.filter;
+  state.list = await call('list', { query: state.query, filter: { kind: [...f.kind], trait: [...f.trait], label: [...f.label] } });
+}
+
+function thumb(i) {
+  if (i.kind === 'font' && i.fontFile) {
+    return `<div class="thumb type-font"><style>@font-face{font-family:"f-${i.id}";src:url("${fileUrl(i.fontFile)}")}</style><span style="font-family:'f-${i.id}'">Aa Bb Cc</span></div>`;
+  }
+  if (i.thumb) return `<div class="thumb${i.kind === 'asset' || i.kind === 'image' ? ' contain' : ''}"><img src="${esc(fileUrl(i.thumb))}" alt="" loading="lazy" draggable="false" data-thumb="${i.id}"></div>`;
+  if (i.kind === 'video' && i.video) return `<div class="thumb"><video src="${esc(fileUrl(i.video))}#t=0.1" preload="metadata" muted aria-hidden="true"></video></div>`;
+  const text = { repository: i.title, skill: 'Source + version', name: i.title, code: '</>', html: 'HTML', file: 'File' }[i.kind] || i.title;
+  return `<div class="thumb type-text">${esc(text)}</div>`;
+}
+
+function tile(i) {
+  const why = state.query && i.reasons && i.reasons.length ? `<p class="why">Matched ${esc(i.reasons.join('; '))}</p>` : '';
+  return `<article class="card${state.picked.has(i.id) ? ' selected' : ''}" data-ref="${i.id}">${thumb(i)}<div class="cardline"><input type="checkbox" aria-label="Choose ${esc(i.title)} to share" data-pick="${i.id}"${check(state.picked.has(i.id))}><div><button class="open" id="open-${i.id}" data-open="${i.id}">${esc(i.title)}</button><p class="description">${esc(i.kindLabel)} · ${esc(i.status)}${i.crewFind ? ' · Crew find' : ''}</p>${why}</div></div></article>`;
+}
+
+function emptyLibrary() {
+  return `<section class="empty" id="drop-zone"><h2>Your library is empty</h2><p>Bring in what you have been pasting to the crew: drop screenshots, clips, fonts or files anywhere in this window, or paste links, one per line.</p><div class="row"><button class="btn primary" data-do="new" id="empty-save">Save a reference</button><button class="btn" data-do="choose" id="empty-choose">Choose files</button></div><p class="meta">In Arc, Chrome, Brave or Firefox, press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd> with the Save to Taste add-on to keep the page in front. Nothing asks for a folder, label or reason.</p></section>`;
+}
+
+// ---------- filter pills ----------
+// Kinds widen the list (a website or a font); details and craft labels narrow it. TasteCore's LibraryFilter owns that rule.
+const GROUPS = [
+  { key: 'kind', name: 'Kind', join: 'or' },
+  { key: 'trait', name: 'Has', join: 'and' },
+  { key: 'label', name: 'Craft labels', join: 'and' },
+];
+// When every copy was captured on one day, the day is said once instead of on each pill.
+function shortOptions(opts) {
+  const days = new Set(opts.map((o) => (o.label.match(/ · captured (.+)$/) || [])[1]).filter(Boolean));
+  if (days.size !== 1) return opts;
+  return opts.map((o) => ({ ...o, label: o.label.replace(/ · captured .+$/, '').replace(/^Scroll still at /, 'Still at ') }));
+}
+// A single choice drawn as pills: real radio buttons, so arrow keys move the choice as they always do.
+const radioPill = (name, id, value, label, on, extra) => `<label class="pill choice-pill" for="${id}"><input type="radio" class="sr" name="${esc(name)}" id="${id}" value="${esc(value)}"${extra}${check(on)}><span>${esc(label)}</span></label>`;
+const pillId = (p) => `pill-${p.group}-${p.value.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+const pillOn = (p) => state.filter[p.group].has(p.value);
+const filterCount = () => GROUPS.reduce((n, g) => n + state.filter[g.key].size, 0);
+const PILL_MARK = '<svg class="pill-mark" viewBox="0 0 12 12" aria-hidden="true"><path class="plus" d="M6 2v8M2 6h8"/><path class="cross" d="M3 3l6 6M9 3l-6 6"/></svg>';
+
+function pill(p) {
+  const on = pillOn(p);
+  return `<button type="button" class="pill" id="${pillId(p)}" data-pill="${esc(p.group)}" data-value="${esc(p.value)}" aria-pressed="${on}" aria-label="${esc(p.label)}, ${p.count}">${PILL_MARK}<span>${esc(p.label)}</span><span class="count" aria-hidden="true">${p.count}</span></button>`;
+}
+
+function filtersMarkup() {
+  const groups = GROUPS.map((g) => {
+    const pills = state.list.pills.filter((p) => p.group === g.key);
+    if (!pills.length) return '';
+    return `<div class="pillgroup" role="group" aria-labelledby="pg-${g.key}"><span class="pg" id="pg-${g.key}">${g.name}</span><div class="pills">${pills.map(pill).join('')}</div></div>`;
+  }).join('');
+  return `<div class="filters" id="filters" role="group" aria-label="Filter the library">${groups}</div><div class="filterline" id="filterline"></div>`;
+}
+
+const KIND_PLURAL = { website: 'websites', image: 'images', video: 'local clips', videoLink: 'video links', font: 'fonts', html: 'HTML pages', code: 'code files', repository: 'GitHub repositories', skill: 'skills', name: 'name-only saves', file: 'files', asset: 'page assets' };
+const TRAIT_PHRASE = { crewFind: 'a crew find credit', note: 'a note', markedPart: 'a marked part', keptAssets: 'kept assets' };
+function filterSentence() {
+  const f = state.filter, parts = [];
+  if (f.kind.size) parts.push([...f.kind].map((v) => KIND_PLURAL[v] || v).join(' or '));
+  if (f.trait.size) parts.push(`with ${[...f.trait].map((v) => TRAIT_PHRASE[v] || v).join(' and ')}`);
+  if (f.label.size) parts.push(`labelled ${[...f.label].join(' and ')}`);
+  return parts.join(' · ');
+}
+
+function syncFilters() {
+  const box = document.getElementById('filters');
+  if (!box) return;
+  const want = state.list.pills.map((p) => `${p.group}:${p.value}:${p.count}`).join('|');
+  if (box.dataset.sig !== want) {
+    const focus = document.activeElement && document.activeElement.id;
+    box.outerHTML = filtersMarkup().replace('<div class="filterline" id="filterline"></div>', '');
+    document.getElementById('filters').dataset.sig = want;
+    const el = focus && document.getElementById(focus);
+    if (el) el.focus();
+  }
+  for (const b of document.querySelectorAll('#filters .pill')) b.setAttribute('aria-pressed', String(state.filter[b.dataset.pill].has(b.dataset.value)));
+  const n = filterCount();
+  const line = document.getElementById('filterline');
+  line.innerHTML = n ? `<span class="meta">Showing ${esc(filterSentence())}</span><button type="button" class="linkbtn" data-do="clear-filters" id="clear-filters">Clear all ${n}</button>` : '';
+  line.classList.toggle('on', n > 0);
+}
+
+async function togglePill(b) {
+  const set = state.filter[b.dataset.pill];
+  const on = !set.has(b.dataset.value);
+  on ? set.add(b.dataset.value) : set.delete(b.dataset.value);
+  b.setAttribute('aria-pressed', String(on));
+  await loadList();
+  results();
+  say(`${b.querySelector('span').textContent} ${on ? 'on' : 'off'}. ${state.list.items.length} shown.`);
+}
+
+async function clearFilters() {
+  for (const g of GROUPS) state.filter[g.key].clear();
+  await loadList();
+  results();
+  const first = document.querySelector('#filters .pill');
+  if (first) first.focus();
+  say(`Filters cleared. ${state.list.items.length} shown.`);
+}
+
+// ---------- listing motion ----------
+// When pills or search change the list, cards that stay travel to their new place, new ones arrive and
+// leaving ones fade where they stood, so the person sees what the filter kept. Transform and opacity only.
+const EASE = 'cubic-bezier(.2,.8,.2,1)', EASE_ENTER = 'cubic-bezier(.22,1,.36,1)', EASE_TRAVEL = 'cubic-bezier(.65,0,.35,1)';
+// Positions are kept relative to the listing's lasting wrapper, so a page that shortens and scrolls back
+// does not read as cards moving.
+function snapshotCards() {
+  const out = new Map();
+  const wrap = document.getElementById('listing-wrap');
+  if (!wrap) return out;
+  const w = wrap.getBoundingClientRect();
+  for (const c of wrap.querySelectorAll('.card[data-ref]:not([aria-hidden])')) {
+    const r = c.getBoundingClientRect();
+    out.set(c.dataset.ref, { x: r.left - w.left, y: r.top - w.top, width: r.width, height: r.height, node: c });
+  }
+  return out;
+}
+function playListing(before, wrap) {
+  if (!before.size || reduceMotion.matches || !wrap) return;
+  const w = wrap.getBoundingClientRect();
+  const now = new Set();
+  let entering = 0;
+  for (const c of wrap.querySelectorAll('.card[data-ref]')) {
+    now.add(c.dataset.ref);
+    const old = before.get(c.dataset.ref);
+    const r = c.getBoundingClientRect();
+    if (old) {
+      const dx = old.x - (r.left - w.left), dy = old.y - (r.top - w.top);
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) c.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: 240, easing: EASE_TRAVEL });
+    } else {
+      const delay = Math.min(entering++, 8) * 24;
+      c.animate([{ opacity: 0, transform: 'translateY(8px) scale(.985)' }, { opacity: 1, transform: 'none' }], { duration: 220, delay, easing: EASE_ENTER, fill: 'backwards' });
+    }
+  }
+  for (const [id, old] of before) {
+    if (now.has(id)) continue;
+    const ghost = old.node;
+    Object.assign(ghost.style, { position: 'absolute', left: `${old.x}px`, top: `${old.y}px`, width: `${old.width}px`, height: `${old.height}px`, margin: 0, pointerEvents: 'none', zIndex: 0 });
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.querySelectorAll('button,input').forEach((x) => { x.tabIndex = -1; });
+    wrap.append(ghost);
+    const a = ghost.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.97)' }], { duration: 160, easing: EASE, fill: 'forwards' });
+    a.onfinish = a.oncancel = () => ghost.remove();
+  }
+}
+
+function results() {
+  const box = document.getElementById('results');
+  if (!box) return;
+  const { items, total, tie } = state.list;
+  if (!total) { box.innerHTML = emptyLibrary(); delete box.dataset.built; return; }
+  if (!box.dataset.built) {
+    box.innerHTML = `${filtersMarkup()}<div id="summary"></div><div id="listing-wrap"></div>`;
+    box.dataset.built = '1';
+  }
+  syncFilters();
+  const picked = state.picked.size;
+  const filtered = filterCount() > 0;
+  document.getElementById('summary').innerHTML = `<div class="row spread"><strong>${filtered || state.query ? 'Matching references' : 'All references'}</strong><span class="meta" aria-live="off">${items.length} of ${total} shown${state.query ? ' · Best match first' : ' · Recent first'}</span></div>
+  ${picked ? `<div class="statusbar notice${state.pickedShown ? '' : ' rise'}"><strong>${picked} chosen</strong><span class="meta">Only chosen references can be shared.</span><button class="btn" data-do="clear-picks">Clear</button><button class="btn primary" data-do="share-picked" id="share-picked">Share ${picked}</button></div>` : ''}
+  ${tie ? '<p class="result-tie" role="status">More than one reference fits equally well. Check the evidence before choosing.</p>' : ''}`;
+  state.pickedShown = picked > 0;
+  const before = snapshotCards();
+  const wrap = document.getElementById('listing-wrap');
+  const none = filtered && !state.query ? '<p class="notice">No reference has every pill that is on. Turn one off, or clear all.</p>'
+    : `<p class="notice">Nothing matches “${esc(state.query)}”${filtered ? ' with these pills' : ''}. Try a word you would use to describe it, or a part of its link.</p>`;
+  wrap.innerHTML = items.length ? `<div class="listing" id="listing">${items.map(tile).join('')}</div>` : none;
+  playListing(before, wrap);
+}
+
+function library() {
+  return chrome('Taste / Library', '<span>Library stored on this Mac</span>') + `<div class="content">${lead('Private reference library', 'Library', 'Search your saved references by name or by a detail you remember.')}
+  <div class="bar"><label class="sr" for="q">Search by title or a detail you remember</label><input type="search" id="q" placeholder="Search by title or a detail you remember" value="${esc(state.query)}" autocomplete="off"><button class="btn" data-do="suggest" id="suggest-entry">Suggest for a task</button><button class="btn primary" data-do="new" id="save-entry">Save a reference</button></div>
+  <div id="results"></div></div>`;
+}
+
+// ---------- detail ----------
+function captureSessions(r) {
+  const s = new Map();
+  for (const c of r.captures) if (c.kind !== 'motion') s.set(c.session, s.get(c.session) || c.takenAt);
+  return [...s.entries()].sort((a, b) => (a[1] < b[1] ? 1 : -1));
+}
+
+function evidenceTabs(r, caps) {
+  const whole = caps.find((c) => c.kind === 'wholePage');
+  const stills = caps.filter((c) => c.kind === 'scrollStill');
+  const tabs = [['visible', 'Visible screen'], ['whole', whole && whole.state === 'incomplete' ? 'Whole page · incomplete' : whole && whole.state === 'failed' ? 'Whole page · failed' : 'Whole page']];
+  if (stills.length) tabs.push(['stills', `Scroll stills · ${stills.length}`]);
+  tabs.push(['motion', 'Motion']);
+  return `<div class="tabs" role="group" aria-label="Capture evidence">${tabs.map(([k, l]) => `<button class="btn tab" id="tab-${k}" aria-pressed="${state.tab === k}" data-tab="${k}">${esc(l)}</button>`).join('')}</div>`;
+}
+
+function websiteStage(d, r) {
+  const sessions = captureSessions(r);
+  const session = state.session && sessions.some(([s]) => s === state.session) ? state.session : (sessions[0] || [''])[0];
+  const caps = r.captures.filter((c) => c.session === session);
+  const base = fileUrl(d.fileBase);
+  const visible = caps.find((c) => c.kind === 'visible');
+  const whole = caps.find((c) => c.kind === 'wholePage');
+  const stills = caps.filter((c) => c.kind === 'scrollStill').sort((a, b) => a.scrollY - b.scrollY);
+  const pending = caps.some((c) => c.state === 'pending');
+  let stage = '', note = '';
+  if (state.tab === 'motion') {
+    stage = '<div class="stage text"><h3>No recording saved</h3><p>A still shows a state, not timing. Taste does not record motion yet.</p></div>';
+  } else if (state.tab === 'stills') {
+    stage = `<div class="stage"><div class="stills">${stills.map((c) => `<figure><img src="${base}${esc(c.file)}" alt="${esc(r.title)} scrolled to ${c.scrollY} px" loading="lazy"><figcaption class="meta">At ${c.scrollY.toLocaleString('en-US')} px</figcaption></figure>`).join('')}</div></div>`;
+    note = '<p class="meta">Captured while scrolling. Each still shows that position, not the timing between them.</p>';
+  } else {
+    const c = state.tab === 'whole' ? whole : visible;
+    if (c && c.file) {
+      const crop = state.tab === 'visible' && r.part && r.part.captureId === c.id
+        ? `<span class="crop" style="left:${r.part.x * 100}%;top:${r.part.y * 100}%;width:${r.part.width * 100}%;height:${r.part.height * 100}%" aria-label="Marked part: ${esc(r.part.label)}"></span>` : '';
+      stage = `<div class="stage${state.tab === 'whole' ? ' long' : ''}" data-stage tabindex="${state.tab === 'whole' ? 0 : -1}" aria-label="${esc(r.title)} ${state.tab === 'whole' ? 'whole page' : 'visible screen'}"><div style="position:relative">${`<img src="${base}${esc(c.file)}" alt="${esc(r.title)}, ${state.tab === 'whole' ? 'whole page' : 'first screen'} captured ${fmtDate(c.takenAt)}" data-stage-img>`}${crop}</div></div>`;
+    } else if (pending) {
+      stage = '<div class="stage text"><h3>Picture pending</h3><p>The link is saved. Taste is taking the pictures now.</p></div>';
+    } else {
+      stage = `<div class="stage text"><h3>No picture</h3><p>${esc((c && c.detail) || 'This capture did not produce a picture. The link is kept.')}</p></div>`;
+    }
+    if (state.tab === 'whole' && whole) {
+      if (whole.state === 'incomplete') note = `<p><strong>Incomplete.</strong> ${esc(whole.detail || '')}. Content below that point is not in this picture.</p>`;
+      else if (whole.state === 'complete') note = `<p class="meta">Whole page, ${(whole.height || 0).toLocaleString('en-US')} px tall, checked to the bottom of the page.</p>`;
+      else if (whole.state === 'failed') note = `<p>${esc(whole.detail || 'No whole-page picture.')}</p>`;
+    }
+  }
+  const viaName = { arc: 'Arc', chrome: 'Chrome', brave: 'Brave', firefox: 'Firefox', taste: 'Taste', chromium: 'a Chromium browser' };
+  const sessionSelect = sessions.length > 1 ? `<fieldset class="choices"><legend class="pg">Capture</legend><div class="pills">${sessions.map(([s, t], i) => radioPill('session', `session-${i}`, s, `${fmtTime(t)}${i === 0 ? ' · Latest' : ''}`, s === session, '')).join('')}</div></fieldset>`
+    : (sessions.length ? `<span class="meta">Captured ${fmtTime(sessions[0][1])}${caps[0] ? ` by ${viaName[caps[0].via] || caps[0].via}` : ''}</span>` : '');
+  const assets = r.pageAssets;
+  const kept = d.children.length;
+  let info = `<div class="row spread">${sessionSelect}<button class="btn" data-do="capture-again" id="capture-again">Capture again</button></div>`;
+  if (visible && visible.file) info += `<div class="row"><button class="btn" data-do="mark" id="mark-part">${r.part ? 'Edit marked part' : 'Mark a part'}</button><span class="meta">${r.part ? esc(r.part.label) : 'Keep the bounds of one detail with the reference.'}</span></div>`;
+  if (assets) info += `<div class="row spread"><button class="btn" id="review-assets" data-do="assets">Review page assets</button><span class="meta">${kept} kept from this page</span></div>`;
+  return { stage: `${evidenceTabs(r, caps)}${stage}${note}`, info };
+}
+
+function stageFor(d) {
+  const r = d.reference, base = fileUrl(d.fileBase), o = r.original;
+  if (r.kind === 'website' || (r.kind === 'repository' && r.captures.length)) return websiteStage(d, r);
+  if (r.kind === 'videoLink') {
+    const pic = r.captures.find((c) => c.kind === 'visible' && c.file);
+    const t = r.moment ? r.moment.split(':').reduce((a, b) => a * 60 + Number(b), 0) : 0;
+    const link = r.url ? (r.url.includes('youtu') || r.url.includes('vimeo') ? r.url : `${r.url.split('#')[0]}#t=${t}`) : '';
+    return {
+      stage: pic ? `<div class="stage"><img src="${base}${esc(pic.file)}" alt="Picture for ${esc(r.title)}"></div>${pic.detail ? `<p class="meta">${esc(pic.detail)}</p>` : ''}` : '<div class="stage text"><h3>No picture saved</h3><p>The link and moment are kept.</p></div>',
+      info: `<div class="row"><label>Moment <input id="moment" size="7" value="${esc(r.moment || '')}" placeholder="1:42"></label><button class="btn" data-do="moment">Set moment</button></div>${link ? `<button class="btn" data-external="${esc(link)}">Open video${r.moment ? ` at ${esc(r.moment)}` : ''}</button>` : ''}`,
+    };
+  }
+  if (!o) {
+    if (r.kind === 'skill' && r.skill) {
+      const s = r.skill;
+      return { stage: `<div class="stage text"><h2>${esc(r.title)}</h2><p>${esc(s.source)}${s.path ? ` / ${esc(s.path)}` : ''}</p></div>`, info: s.commit ? `<p class="meta">Saved version: <code>${esc(s.commit)}</code></p><button class="btn" data-external="${esc(s.pinnedURL)}">Open this exact version</button>` : `<p>The exact version could not be read when saved; <code>${esc(s.ref)}</code> is kept as pasted.</p>` };
+    }
+    if (r.kind === 'repository') return { stage: `<div class="stage text"><h2>${esc(r.title)}</h2><p>${esc((r.repository && r.repository.description) || 'Picture pending')}</p></div>`, info: '' };
+    return { stage: `<div class="stage text"><h2>${esc(r.title)}</h2><p>Kept as typed. No picture or source was guessed.</p></div>`, info: '' };
+  }
+  const src = `${base}${esc(o.file)}`;
+  const type = o.contentType || '';
+  let stage;
+  if (type.startsWith('image/')) stage = `<div class="stage"><img src="${src}" alt="${esc(r.title)}" style="object-fit:contain"></div>`;
+  else if (type.startsWith('video/')) stage = `<div class="stage"><video src="${src}" controls preload="metadata" aria-label="Play ${esc(r.title)}"></video></div>`;
+  else if (type.startsWith('font/')) {
+    stage = `<div class="stage text"><style>@font-face{font-family:"sample-${r.id}";src:url("${src}")}</style><label for="font-text">Sample text</label><input id="font-text" value="Aa Bb Cc 0123"><p class="specimen" id="specimen" style="font-family:'sample-${r.id}'">Aa Bb Cc 0123</p></div>`;
+  } else if (type === 'text/html') stage = `<div class="stage"><iframe sandbox="" src="${src}" title="${esc(r.title)}, shown without scripts or network"></iframe></div><p class="meta">Shown without scripts and without loading anything from the internet.</p>`;
+  else if (type.startsWith('text/') || type === 'application/json') stage = `<div class="stage"><pre id="code-view">Loading…</pre></div>`;
+  else stage = `<div class="stage text"><h3>${esc(o.name)}</h3><p>${(o.bytes / 1024).toFixed(0)} KB · kept as an ordinary file on this Mac.</p></div>`;
+  let info = `<p class="meta">${esc(o.name)} · ${(o.bytes / 1024 / 1024 >= 1 ? (o.bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(o.bytes / 1024)) + ' KB')}</p>`;
+  if (r.font) info += `<p class="meta">${esc(r.font.family)}${r.font.style ? ' · ' + esc(r.font.style) : ''}. Check the font licence before reusing it.</p>`;
+  if (r.parent) info += `<button class="btn" id="asset-parent" data-open="${esc(r.parent)}">Open source reference: ${esc(d.parentTitle || 'page')}</button>`;
+  return { stage, info };
+}
+
+function detail() {
+  const d = state.ref;
+  if (!d) return library();
+  const r = d.reference;
+  const { stage, info } = stageFor(d);
+  const labels = r.keepOffClaude ? '<p>Kept off Claude. Nothing from this reference is sent.</p>'
+    : r.labels.length ? `<div class="labels">${r.labels.map((l) => `<button class="labelchip" data-remove-label="${esc(l.word)}" aria-label="Remove craft word ${esc(l.word)}">${esc(l.word)} ×</button>`).join('')}</div>`
+      : `<p class="meta">${esc(r.labelState || 'No craft words yet.')}</p>`;
+  const source = r.url ? `<button class="btn" data-external="${esc(r.url)}">${esc(host(r.url))} · Open source</button>` : '<p>No source added.</p>';
+  const repo = r.repository && r.repository.description ? `<p>${esc(r.repository.description)}</p>` : '';
+  return chrome(`Taste / Library / ${esc(r.title)}`, '<button id="item-share" class="btn primary" data-do="item-share">Share reference</button>') + `<div class="content">${lead(d.kindLabel, r.title, esc(d.status) + (r.crewFind ? ` · Crew find from ${esc(r.crewFind.from)}` : ''), false)}
+  <div class="split"><section class="panel" aria-label="Evidence">${stage}${info}</section>
+  <aside class="panel"><h3>Source</h3>${source}${repo}<p class="meta">Saved ${fmtTime(r.savedAt)} from ${esc(r.savedFrom)}</p>
+  <div class="line"><h3>Description</h3><p>${esc(r.description || 'No description.')}</p></div>
+  <div class="line"><label for="edit-note"><strong>Your note</strong></label><textarea id="edit-note" placeholder="Add a note">${esc(r.note)}</textarea></div>
+  <div class="line"><h3>Craft labels</h3>${labels}<label class="choice"><input type="checkbox" id="item-private"${check(r.keepOffClaude)}>Keep off Claude</label><p class="meta">Craft words are suggestions you can remove. They are not your preferences.</p></div>
+  <div class="line row spread"><button class="btn danger" data-do="delete" id="delete">Remove from Taste</button></div></aside></div></div>`;
+}
+
+// ---------- saving ----------
+function save() {
+  return chrome('Taste / Save a reference') + `<div class="content sheet">${lead('Keep the original first', 'Save a reference', 'No folder, label or reason required.', false)}
+  <section class="panel"><label for="save-input">Paste links, one per line, or type a name</label><textarea id="save-input" placeholder="https://www.clay.com/" rows="3">${esc(state.saveDraft)}</textarea>
+  <div id="drop-zone" class="drop"><strong>Drop files anywhere in this window</strong><p class="meta">Screenshots, pictures, GIFs, clips, fonts, HTML pages, code and other files are kept as they are.</p><button class="btn" data-do="choose" id="choose-files">Choose files</button></div>
+  <label class="choice"><input id="save-crew" type="checkbox"${check(state.saveCrew)}>This is a crew find</label>
+  <div ${state.saveCrew ? '' : 'hidden'} id="crew-from-row"><label for="crew-from">Found on</label> <input id="crew-from" value="${esc(state.saveCrewFrom)}" placeholder="Mobbin"></div>
+  <label class="choice"><input id="save-off" type="checkbox"${check(state.saveOff)}>Keep off Claude</label><p class="meta">Choose this before saving if nothing from the reference should be sent for craft words.</p>
+  <p id="save-problem" class="problem" role="alert"></p>
+  <div class="row spread"><button class="btn" data-do="back">Cancel</button><button class="btn primary" data-do="save" id="save-button">Save</button></div></section>
+  <details class="panel"><summary><strong>Saving from Arc, Chrome, Brave and Firefox</strong></summary><ol class="steps"><li>Install the Save to Taste add-on once in each browser (File › Show Browser Add-on in Finder).</li><li>Keep Taste open.</li><li>Press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd> on any page. Taste keeps the link first, then a picture of the screen and of the whole page.</li></ol><p class="meta">A page taller than 16,000 px, or one that blocks scrolling, is kept and marked incomplete.</p></details></div>`;
+}
+
+function receipt() {
+  const texts = { name: ['Name saved', 'Kept exactly as typed. No source was guessed.'], duplicate: ['Already in Taste', 'The existing reference stays as it was. Capture it again from its page for a newer picture.'], new: ['Original saved', 'The link is kept. Pictures, page assets and craft words follow without changing it.'], files: ['Files saved', 'Each original file is kept unchanged.'] };
+  const [h, p] = texts[state.outcome] || texts.new;
+  const ids = state.savedIds || [];
+  return chrome('Taste / Save result') + `<div class="content sheet">${lead('Saved on this Mac', h, esc(p), false)}<section class="notice"><h3>${ids.length} reference${ids.length === 1 ? '' : 's'}</h3><div class="row">${ids.length === 1 ? '<button class="btn primary" data-open="' + esc(ids[0]) + '" id="open-receipt">Open reference</button>' : ''}<button class="btn" data-do="home" id="to-library">Back to library</button><button class="btn" data-do="new" id="save-another">Save another</button></div></section></div>`;
+}
+
+async function doSave() {
+  const text = document.getElementById('save-input').value.trim();
+  const problem = document.getElementById('save-problem');
+  if (!text) { problem.textContent = 'Paste a link, type a name, or drop files.'; document.getElementById('save-input').focus(); return; }
+  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const urlish = (l) => /^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(l);
+  const entries = lines.length > 1 && lines.every(urlish) ? lines : [text];
+  const opts = { keepOffClaude: state.saveOff, crewFrom: state.saveCrew ? (state.saveCrewFrom || 'the crew') : '' };
+  const ids = []; let outcome = 'new';
+  for (const e of entries) {
+    const r = await call('saveText', { text: e, ...opts });
+    ids.push(r.id); outcome = entries.length === 1 ? r.outcome : 'new';
+  }
+  state.saveDraft = ''; state.savedIds = ids; state.outcome = outcome;
+  say(`${ids.length} saved.`);
+  state.route.pop();
+  go('receipt');
+}
+
+// ---------- page assets ----------
+function assets() {
+  const d = state.ref; const r = d.reference; const pa = r.pageAssets || { state: 'notChecked', candidates: [] };
+  const keptUrls = new Set(d.children.map((c) => c.url));
+  const picked = state.assetPicks.size;
+  const head = { found: `${pa.candidates.length} assets found`, none: 'No assets found', blocked: 'Asset discovery blocked', notChecked: 'Not checked yet' }[pa.state];
+  const status = pa.state === 'found'
+    ? (state.assetResult ? esc(state.assetResult) : picked ? `${picked} picked. Only these will become library items.` : 'Nothing picked yet. Choose any assets you want to keep.')
+    : pa.state === 'none' ? 'This page showed no pictures, graphics, videos or fonts Taste could list. The page capture stays in your library.'
+      : pa.state === 'blocked' ? `${esc(pa.detail || 'This page did not let Taste list its assets.')} The page capture stays in your library.` : 'Capture the page again to list its assets.';
+  const cut = pageCut(d);
+  const seen = (a) => (a.url.startsWith('data:image/svg') || inCut(a.box, cut) ? 0 : 1);
+  const ordered = pa.candidates.slice().sort((a, b) => seen(a) - seen(b));
+  const tiles = pa.state === 'found' ? `<div class="listing asset-tiles">${ordered.map((a) => {
+    const kept = keptUrls.has(a.url);
+    const prev = assetPreview(a, cut, r.id);
+    return `<article class="card${state.assetPicks.has(a.id) ? ' selected' : ''}">${prev}<div class="cardline"><input type="checkbox" id="pick-${a.id}" data-asset="${a.id}"${check(state.assetPicks.has(a.id) || kept)}${kept ? ' disabled' : ''}><label for="pick-${a.id}"><strong style="overflow-wrap:anywhere">${esc(a.title)}</strong><span class="meta" style="display:block">${esc(a.kind[0].toUpperCase() + a.kind.slice(1))} · ${esc(a.format)}${a.width ? ` · ${a.width}×${a.height}` : ''}${kept ? ' · Kept' : ''}</span></label></div></article>`;
+  }).join('')}</div><p class="meta">This list shows what the page made available when it was captured; it may not be every asset.</p>` : '';
+  const keptList = d.children.length ? `<section class="manifest"><h2>Kept from this page</h2><div class="listing">${d.children.map((c) => `<div class="panel"><button class="open" style="font-size:14px" data-open="${c.id}" id="kept-${c.id}">${esc(c.title)}</button><p class="meta">${esc(c.status)}</p></div>`).join('')}</div></section>` : '';
+  return chrome(`Taste / ${esc(r.title)} / Page assets`) + `<div class="content">${lead('After page capture', 'Page assets', `Choose individual assets from ${esc(r.title)}. This does not change your page capture.`, false)}
+  <section class="panel"><div class="row spread"><strong>${head}</strong><span class="meta">${d.children.length} kept · Private on this Mac</span></div><p id="asset-status" role="status" tabindex="-1">${status}</p></section>
+  ${tiles}<p class="meta">Keeping a copy is not permission to reuse it. Check the source's rights before sharing a copy.</p>
+  <div class="statusbar"><button class="btn" data-do="back">Back to page capture</button>${pa.state === 'found' ? `<button class="btn primary" id="keep-assets" data-do="keep-assets"${picked ? '' : ' disabled'} style="margin-left:auto">${picked ? `Keep ${picked} asset${picked === 1 ? '' : 's'}` : 'Keep picked assets'}</button>` : ''}</div>${keptList}</div>`;
+}
+
+// Previews come from the saved page capture, cut at the spot where each asset was drawn, so picking needs no download.
+function pageCut(d) {
+  const r = d.reference;
+  const whole = r.captures.filter((c) => c.kind === 'wholePage' && c.file).sort((a, b) => (a.takenAt < b.takenAt ? 1 : -1))[0];
+  const still = whole && r.captures.find((c) => c.kind === 'scrollStill' && c.session === whole.session && c.width);
+  if (!whole || !still) return null;
+  const ratio = whole.width / still.width;
+  return { src: `${fileUrl(d.fileBase)}${whole.file}`, cssWidth: still.width, ratio, cssHeight: whole.height / ratio };
+}
+
+// A box off the left or right edge belongs to something scrolled sideways (a logo strip); the capture never shows it.
+const inCut = (b, cut) => Boolean(cut && b && b.x >= 0 && b.y >= 0 && b.x + b.w <= cut.cssWidth && b.y + b.h <= cut.cssHeight);
+
+function assetPreview(a, cut, refId) {
+  if (a.url.startsWith('data:image/svg')) return `<div class="thumb contain"><img src="${esc(a.url)}" alt=""></div>`;
+  if (a.kind !== 'font' && a.kind !== 'video') {
+    return `<div class="thumb contain" data-cut="${esc(JSON.stringify({ a, cut }))}"><img src="${fileUrl(`taste://app/preview/${refId}/${a.id}`)}" alt="" loading="lazy" data-preview></div>`;
+  }
+  return assetCut(a, cut);
+}
+
+// When Taste cannot fetch the asset (a signed-in page, a removed file), the preview falls back to the spot on
+// the page capture where it was drawn.
+function assetCut(a, cut) {
+  const b = a.box;
+  if (inCut(b, cut)) {
+    const s = Math.min(260 / b.w, 96 / b.h, 3);
+    return `<div class="thumb"><div class="asset-cut" style="width:${Math.round(b.w * s)}px;height:${Math.round(b.h * s)}px"><img src="${esc(cut.src)}" alt="" loading="lazy" style="width:${Math.round(cut.cssWidth * s)}px;left:${-Math.round(b.x * s)}px;top:${-Math.round(b.y * s)}px"></div></div>`;
+  }
+  const what = { font: 'font', video: 'video' }[a.kind] || 'asset';
+  return `<div class="thumb type-text"><span>${esc(a.format)} ${what}<br><span class="meta">Not visible in the page capture</span></span></div>`;
+}
+
+// ---------- marking a part ----------
+function markView() {
+  const d = state.ref, r = d.reference;
+  const sessions = captureSessions(r);
+  const caps = r.captures.filter((c) => c.session === (state.session || (sessions[0] || [''])[0]));
+  const visible = caps.find((c) => c.kind === 'visible' && c.file) || r.captures.find((c) => c.kind === 'visible' && c.file);
+  const rect = state.markRect || (r.part && r.part.captureId === visible.id ? r.part : null);
+  return chrome(`Taste / ${esc(r.title)} / Mark a part`) + `<div class="content">${lead('Keep a visible detail', 'Mark a part', 'Drag across the picture around the part to study. Sharing decides whether a recipient sees only the part or the surrounding screen.', false)}
+  <div class="split"><div class="stage marker" id="marker" data-capture="${visible.id}"><img src="${fileUrl(d.fileBase)}${esc(visible.file)}" alt="${esc(r.title)} first screen" draggable="false">${rect ? `<span class="crop" id="crop" style="left:${rect.x * 100}%;top:${rect.y * 100}%;width:${rect.width * 100}%;height:${rect.height * 100}%"></span>` : ''}</div>
+  <section class="panel"><label for="part-label"><strong>What is this part?</strong></label><input id="part-label" value="${esc((r.part && r.part.label) || '')}" placeholder="Funnel above the headline"><p class="meta">${rect ? 'Marked. Drag again to change it.' : 'Nothing marked yet.'}</p><p id="mark-problem" class="problem" role="alert"></p><div class="row"><button class="btn primary" data-do="keep-mark" id="keep-mark">Keep marked part</button>${r.part ? '<button class="btn" data-do="clear-mark">Remove mark</button>' : ''}</div></section></div></div>`;
+}
+
+// ---------- sharing ----------
+function shareRequest() {
+  const s = state.share;
+  return { items: s.items.map((i) => ({ id: i.id, scope: i.scope, copy: i.copy || null, viewed: i.viewed || null })), includeNotes: s.includeNotes, message: s.message, permissionConfirmed: s.permission };
+}
+
+async function openShare(ids, viewedTab) {
+  const items = [];
+  for (const id of ids) {
+    const d = await call('get', { id });
+    items.push({ id, title: d.title, d, scope: d.reference.part ? 'part' : 'whole', copy: '', viewed: viewedTab || '' });
+  }
+  state.share = { items, includeNotes: false, message: '', permission: false };
+  state.preview = await call('sharePreview', { request: shareRequest() });
+  return go('share');
+}
+
+function viewedOption(item) {
+  if (!item.viewed) return null;
+  const caps = item.d.reference.captures.filter((c) => c.file);
+  const kind = { visible: 'visible', whole: 'wholePage', stills: 'scrollStill' }[item.viewed];
+  const c = caps.filter((x) => x.kind === kind).sort((a, b) => (a.takenAt < b.takenAt ? 1 : -1))[0];
+  return c ? item.d.copyOptions.find((o) => o.id === c.id) : null;
+}
+
+function shareView() {
+  const s = state.share, p = state.preview;
+  const blocks = s.items.map((i, idx) => {
+    const opts = i.d.copyOptions;
+    const viewed = viewedOption(i);
+    const scope = i.d.reference.part ? `<fieldset class="choices"><legend>Scope</legend><div class="pills">${radioPill(`scope-${idx}`, `scope-${idx}-whole`, 'whole', 'Whole reference', i.scope === 'whole', ` data-scope="${idx}"`)}${radioPill(`scope-${idx}`, `scope-${idx}-part`, 'part', `Only this part: ${i.d.reference.part.label}`, i.scope === 'part', ` data-scope="${idx}"`)}</div></fieldset>` : '<p>Scope: whole reference</p>';
+    const copy = opts.length ? `<fieldset class="choices"><legend>Copy to include${(() => { const d = new Set(opts.map((o) => (o.label.match(/ · captured (.+)$/) || [])[1]).filter(Boolean)); return d.size === 1 ? ` <span class="meta">· all captured ${esc([...d][0])}</span>` : ''; })()}</legend><div class="pills">${[{ id: '', label: 'No copy · link only' }, ...shortOptions(opts)].map((o, n) => radioPill(`copy-${idx}`, `copy-${idx}-${n}`, o.id, o.label, (o.id || '') === (i.copy || ''), ` data-copy="${idx}"`)).join('')}</div></fieldset>${viewed ? `<p class="meta">You were viewing: ${esc(viewed.label)}.</p>` : ''}` : '<p class="meta">Nothing to copy; the recipient gets the text.</p>';
+    return `<section class="panel"><h3>${esc(i.title)}</h3>${scope}${copy}</section>`;
+  }).join('');
+  const copies = p.copies.length ? p.copies.map((c) => `<div class="panel"><strong>Copy ${esc(c.letter)} · ${esc(c.fileName)}</strong><span class="meta">${esc(c.label)}</span></div>`).join('') : '<p class="panel">No copies included. The recipient gets the text only.</p>';
+  return chrome('Taste / Review share', `<span>${s.items.length} selected</span>`) + `<div class="content">${lead('Selected references only', 'Review share', 'Choose the scope and any copies, then check exactly what the recipient will get. Nothing is sent from Taste.', false)}
+  <div class="split even"><section class="manifest"><h2>What to share</h2>${blocks}<section class="panel"><label class="choice"><input type="checkbox" id="share-notes"${check(s.includeNotes)}>Include saved notes</label><label class="choice"><input type="checkbox" id="share-permission"${check(s.permission)}>I have permission to pass on the copies I chose</label><label for="share-message">Message for this share</label><textarea id="share-message" placeholder="Optional">${esc(s.message)}</textarea></section></section>
+  <section class="manifest"><h2>What the recipient gets</h2><div class="panel"><pre class="outgoing" id="outgoing">${esc(p.text)}</pre></div><h3>Copies</h3>${copies}${p.problems.map((x) => `<p class="problem">${esc(x)}</p>`).join('')}<div class="row"><button class="btn primary" data-do="prepare" id="prepare"${p.problems.length ? ' disabled' : ''}>Prepare share</button></div><p class="meta">Prepare writes the text and only these copies to a new folder. Nothing is sent.</p></section></div></div>`;
+}
+
+function prepared() {
+  const p = state.prepared;
+  return chrome('Taste / Share prepared', '<span>Nothing sent</span>') + `<div class="content">${lead('Selected references only', 'Share prepared', 'Copy the text and take only the files shown here. Nothing has been sent.', false)}
+  <div class="split even"><section class="panel"><h2>Text to paste</h2><pre class="outgoing" id="outgoing">${esc(p.text)}</pre><button class="btn primary" data-do="copy-text" id="copy-text">Copy text</button></section>
+  <section class="manifest"><h2>Selected copies</h2>${p.copies.length ? p.copies.map((c) => `<div class="panel"><strong>Copy ${esc(c.letter)} · ${esc(c.fileName)}</strong><span class="meta">${esc(c.label)} · ${(c.bytes / 1024).toFixed(0)} KB · SHA-256 ${esc(c.sha256.slice(0, 12))}</span></div>`).join('') : '<p class="panel">No copies included.</p>'}<button class="btn" data-do="reveal-share" id="reveal-share">Show share folder in Finder</button></section></div>
+  <p class="line">No recipient can browse Taste.</p></div>`;
+}
+
+// ---------- suggest ----------
+function suggest() {
+  const s = state.suggestions;
+  const list = s ? (s.items.length ? `<section class="panel"><div class="row spread"><h3>Suggestions</h3><span class="meta">None are chosen until you choose them.</span></div>${s.items.map((i) => `<label class="choice"><input type="checkbox" data-suggest="${i.id}"${check(state.suggestPicks.has(i.id))}><span><strong>${esc(i.title)}</strong> <span class="meta">${esc(i.kindLabel)} · ${esc(i.status)}</span><br><span class="why">Matched ${esc(i.reasons.join('; '))}</span></span></label>`).join('')}<div class="row"><button class="btn primary" data-do="share-suggested" id="share-suggested"${state.suggestPicks.size ? '' : ' disabled'}>Share ${state.suggestPicks.size || ''} chosen</button></div></section>` : '<p class="notice">Nothing in the library matches these words yet.</p>') : '';
+  return chrome('Taste / Suggest for a task') + `<div class="content sheet">${lead('Choose what to share', 'Suggest for a task', 'Paste the design ask. Taste suggests saves by their words; you choose what to share.', false)}
+  <section class="panel"><label for="task-ask">The design ask</label><textarea id="task-ask" placeholder="A settings screen that feels warm and handmade">${esc(state.suggestAsk)}</textarea><div class="row"><button class="btn primary" data-do="run-suggest" id="run-suggest">Suggest</button></div><p class="meta">Suggestions come from the words Taste keeps on this Mac. Nothing is sent.</p></section>${list}</div>`;
+}
+
+// ---------- settings ----------
+function settings() {
+  const s = state.settings;
+  const l = s.labels;
+  return chrome('Taste / Settings') + `<div class="content sheet">${lead('This Mac', 'Settings', '', false)}
+  <section class="panel"><h3>Craft words from Claude</h3><label class="choice"><input type="checkbox" id="labels-on"${check(l.enabled)}>Add craft words after each save</label><label for="labels-limit">Requests per day</label><input id="labels-limit" type="number" min="0" max="200" value="${l.dailyLimit}"><p class="meta">${l.usedToday} used today. Each request sends the title, link, description and first-screen picture of one reference, never one kept off Claude. Saving and search never wait for it.</p><button class="btn" data-do="save-settings">Save settings</button></section>
+  <section class="panel"><h3>Library</h3><p>Kept as ordinary files on this Mac. ${s.count} references.</p><p class="mono">${esc(s.libraryPath)}</p><div class="row"><button class="btn" data-do="export">Export library</button><button class="btn" data-do="restore">Restore from export</button></div></section>
+  <section class="panel"><h3>Browser saving</h3><p>Taste listens for the Save to Taste add-on on this Mac only, at port ${s.port}. Press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd> in Arc, Chrome, Brave or Firefox.</p></section></div>`;
+}
+
+// ---------- rendering ----------
+const views = { library, detail, new: save, receipt, assets, mark: markView, share: shareView, prepared, suggest, settings };
+
+async function render({ focusLead = false, carry = null } = {}) {
+  if (state.page === 'library') await loadList();
+  if (['detail', 'assets', 'mark'].includes(state.page) && state.id) {
+    try { state.ref = await call('get', { id: state.id }); } catch (e) { state.page = 'library'; state.route = []; await loadList(); }
+  }
+  if (state.page === 'settings') state.settings = await call('state');
+  app.innerHTML = (views[state.page] || library)();
+  // The first screen at launch stands still; only a screen the person moved to settles in.
+  const arrived = state.shownPage !== undefined && (state.shownPage !== state.page || state.shownId !== state.id);
+  state.shownPage = state.page; state.shownId = state.id;
+  document.getElementById('skip-library').hidden = state.page !== 'library';
+  if (state.page === 'library') results();
+  if (state.page === 'detail') afterDetail(carry);
+  if (arrived) enterView(Boolean(carry));
+  if (focusLead) { const h = app.querySelector('h1'); if (h) h.focus({ preventScroll: true }); }
+  if (state.page !== 'library' || focusLead) window.scrollTo(0, 0);
+}
+
+// A new screen settles in from the top, the title first, so the eye starts where the screen begins.
+// Re-renders of the same screen stay still; the carried thumbnail already moves the detail's picture.
+function enterView(carried) {
+  if (reduceMotion.matches) return;
+  const parts = [...app.querySelectorAll('.content > *')].slice(0, 5);
+  parts.forEach((el, i) => {
+    const still = carried && el.querySelector('[data-stage-img]');
+    el.animate(still ? [{ opacity: 0.4 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 280, delay: i * 40, easing: EASE_ENTER, fill: 'backwards' });
+  });
+}
+
+async function afterDetail(carry) {
+  const pre = document.getElementById('code-view');
+  if (pre) {
+    const r = state.ref.reference;
+    try { const res = await fetch(`${fileUrl(state.ref.fileBase)}${r.original.file}`); pre.textContent = await res.text(); } catch (e) { pre.textContent = 'This file could not be shown.'; }
+  }
+  // Carry the chosen thumbnail into the evidence stage once, so the detail reads as the item that was chosen.
+  const img = document.querySelector('[data-stage-img]');
+  if (!carry || !img || reduceMotion.matches) return;
+  const to = img.getBoundingClientRect();
+  if (!to.width || !to.height) return;
+  const dx = carry.left - to.left, dy = carry.top - to.top, sx = carry.width / to.width, sy = carry.height / to.height;
+  img.style.transformOrigin = '0 0';
+  state.carry = img.animate([{ transform: `translate(${dx}px,${dy}px) scale(${sx},${sy})`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 235, easing: 'cubic-bezier(.2,.78,.28,1)' });
+}
+
+async function open(id, from) {
+  const thumbEl = from && from.closest('.card') && from.closest('.card').querySelector('img[data-thumb]');
+  const carry = thumbEl ? thumbEl.getBoundingClientRect() : null;
+  state.route.push({ page: state.page, id: state.id, tab: state.tab, focus: from && from.id });
+  state.page = 'detail'; state.id = id; state.tab = 'visible'; state.session = ''; state.lastOpened = id;
+  await render({ focusLead: true, carry: carry && carry.width ? carry : null });
+}
+
+// ---------- events ----------
+let searchTimer = 0;
+app.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.id === 'q') { state.query = t.value; clearTimeout(searchTimer); searchTimer = setTimeout(async () => { await loadList(); results(); }, 120); }
+  if (t.id === 'save-input') state.saveDraft = t.value;
+  if (t.id === 'crew-from') state.saveCrewFrom = t.value;
+  if (t.id === 'task-ask') state.suggestAsk = t.value;
+  if (t.id === 'font-text') document.getElementById('specimen').textContent = t.value;
+  if (t.id === 'share-message') { state.share.message = t.value; refreshPreview(); }
+});
+
+let previewTimer = 0;
+function refreshPreview(now = false) {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    state.preview = await call('sharePreview', { request: shareRequest() });
+    const focus = document.activeElement && document.activeElement.id;
+    const sel = document.activeElement && document.activeElement.selectionStart;
+    app.innerHTML = shareView();
+    const el = focus && document.getElementById(focus);
+    if (el) { el.focus(); if (sel != null && el.setSelectionRange) el.setSelectionRange(sel, sel); }
+  }, now ? 0 : 200);
+}
+
+app.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (t.dataset.pick) { t.checked ? state.picked.add(t.dataset.pick) : state.picked.delete(t.dataset.pick); results(); const el = app.querySelector(`[data-pick="${t.dataset.pick}"]`); if (el) el.focus(); }
+  if (t.id === 'save-crew') { state.saveCrew = t.checked; document.getElementById('crew-from-row').hidden = !t.checked; }
+  if (t.id === 'save-off') state.saveOff = t.checked;
+  if (t.id === 'item-private') { await call('update', { id: state.id, keepOffClaude: t.checked }); say(t.checked ? 'Kept off Claude.' : 'Claude may add craft words.'); await render({}); document.getElementById('item-private').focus(); }
+  if (t.id === 'edit-note') { await call('update', { id: state.id, note: t.value }); say('Note saved.'); }
+  if (t.name === 'session') { const id = t.id; state.session = t.value; await render({}); document.getElementById(id).focus(); }
+  if (t.dataset.asset) { t.checked ? state.assetPicks.add(t.dataset.asset) : state.assetPicks.delete(t.dataset.asset); state.assetResult = null; app.innerHTML = assets(); document.getElementById(t.id).focus(); }
+  if (t.dataset.scope) { state.share.items[t.dataset.scope].scope = t.value; refreshPreview(true); }
+  if (t.dataset.copy) { state.share.items[t.dataset.copy].copy = t.value; refreshPreview(true); }
+  if (t.id === 'share-notes') { state.share.includeNotes = t.checked; refreshPreview(true); }
+  if (t.id === 'share-permission') { state.share.permission = t.checked; refreshPreview(true); }
+  if (t.dataset.suggest) { t.checked ? state.suggestPicks.add(t.dataset.suggest) : state.suggestPicks.delete(t.dataset.suggest); app.innerHTML = suggest(); document.querySelector(`[data-suggest="${t.dataset.suggest}"]`).focus(); }
+});
+
+app.addEventListener('click', async (e) => {
+  const t = e.target.closest('button,a');
+  if (!t) return;
+  try {
+    if (t.dataset.open) { e.preventDefault(); return open(t.dataset.open, t); }
+    if (t.dataset.pill) return togglePill(t);
+    if (t.dataset.external) { e.preventDefault(); return call('openExternal', { url: t.dataset.external }); }
+    if (t.dataset.tab) { if (state.carry) state.carry.cancel(); state.tab = t.dataset.tab; await render({}); document.getElementById('tab-' + state.tab).focus(); return; }
+    if (t.dataset.removeLabel) { await call('update', { id: state.id, removeLabel: t.dataset.removeLabel }); say(`Removed ${t.dataset.removeLabel}.`); await render({}); return; }
+    switch (t.dataset.do) {
+      case 'back': return back();
+      case 'home': state.route = []; state.page = 'library'; return render({ focusLead: true });
+      case 'new': return go('new');
+      case 'choose': {
+        const r = await call('chooseFiles', { keepOffClaude: state.saveOff, crewFrom: state.saveCrew ? (state.saveCrewFrom || 'the crew') : '' });
+        if (r.ids.length) { state.savedIds = r.ids; state.outcome = 'files'; if (state.page === 'new') state.route.pop(); return go('receipt'); }
+        return;
+      }
+      case 'save': return doSave();
+      case 'suggest': state.suggestions = null; state.suggestPicks = new Set(); return go('suggest');
+      case 'run-suggest': state.suggestions = await call('suggest', { ask: state.suggestAsk }); state.suggestPicks = new Set(); app.innerHTML = suggest(); say(`${state.suggestions.items.length} suggestions. None chosen.`); return;
+      case 'share-suggested': return openShare([...state.suggestPicks]);
+      case 'clear-picks': state.picked.clear(); return results();
+      case 'clear-filters': return clearFilters();
+      case 'share-picked': return openShare([...state.picked]);
+      case 'item-share': return openShare([state.id], state.ref.reference.kind === 'website' ? state.tab : '');
+      case 'capture-again': await call('captureAgain', { id: state.id }); toast('Capturing again. The earlier capture stays.'); return;
+      case 'assets': state.assetPicks = new Set(); state.assetResult = null; await go('assets'); return;
+      case 'keep-assets': {
+        t.disabled = true; t.textContent = 'Keeping…';
+        const r = await call('keepAssets', { id: state.id, ids: [...state.assetPicks] });
+        state.assetPicks = new Set();
+        state.assetResult = `${r.kept.length} asset${r.kept.length === 1 ? '' : 's'} kept on this Mac.${r.failed.length ? ` Could not download: ${r.failed.join(', ')}.` : ''}`;
+        await render({}); document.getElementById('asset-status').focus(); return;
+      }
+      case 'mark': state.markRect = null; return go('mark');
+      case 'keep-mark': {
+        const rect = state.markRect || state.ref.reference.part;
+        if (!rect) { document.getElementById('mark-problem').textContent = 'Drag across the picture to mark a part.'; return; }
+        await call('markPart', { id: state.id, captureId: document.getElementById('marker').dataset.capture, label: document.getElementById('part-label').value, x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+        say('Part marked.'); return back();
+      }
+      case 'clear-mark': await call('update', { id: state.id, clearPart: true }); return back();
+      case 'moment': await call('update', { id: state.id, moment: document.getElementById('moment').value.trim() }); return render({});
+      case 'delete':
+        if (!confirm(`Remove ${state.ref.title} and its files from Taste?`)) return;
+        await call('delete', { id: state.id }); state.picked.delete(state.id); state.route = []; state.page = 'library'; return render({ focusLead: true });
+      case 'prepare': state.prepared = await call('sharePrepare', { request: shareRequest() }); return go('prepared');
+      case 'copy-text': await call('copyText', { text: state.prepared.text }); toast('Text copied'); return;
+      case 'reveal-share': return call('reveal', { path: state.prepared.textFile });
+      case 'save-settings': {
+        const r = await call('labelSettings', { enabled: document.getElementById('labels-on').checked, dailyLimit: Number(document.getElementById('labels-limit').value) });
+        toast(`Saved: ${r.enabled ? `up to ${r.dailyLimit} requests a day` : 'craft words off'}`); return;
+      }
+      case 'export': { const r = await call('export'); if (!r.cancelled) toast(`Exported ${r.references} references`); return; }
+      case 'restore': { const r = await call('restore'); if (!r.cancelled) toast(r.mismatched && r.mismatched.length ? 'Export damaged; nothing restored' : `Restored ${r.references} references`); return; }
+      default:
+    }
+  } catch (err) {
+    toast(err.message || String(err));
+  }
+});
+
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.hasAttribute('data-preview')) return;
+  const box = img.closest('[data-cut]');
+  const { a, cut } = JSON.parse(box.dataset.cut);
+  box.outerHTML = assetCut(a, cut);
+}, true);
+
+// Marking a part: drag on the picture.
+let dragStart = null;
+app.addEventListener('pointerdown', (e) => {
+  const m = e.target.closest('#marker');
+  if (!m) return;
+  const b = m.getBoundingClientRect();
+  dragStart = { b, x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height };
+  m.setPointerCapture(e.pointerId);
+});
+app.addEventListener('pointermove', (e) => {
+  if (!dragStart) return;
+  const { b } = dragStart;
+  const x = Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), y = Math.min(1, Math.max(0, (e.clientY - b.top) / b.height));
+  state.markRect = { x: Math.min(x, dragStart.x), y: Math.min(y, dragStart.y), width: Math.abs(x - dragStart.x), height: Math.abs(y - dragStart.y) };
+  let crop = document.getElementById('crop');
+  if (!crop) { crop = document.createElement('span'); crop.id = 'crop'; crop.className = 'crop'; document.getElementById('marker').append(crop); }
+  Object.assign(crop.style, { left: state.markRect.x * 100 + '%', top: state.markRect.y * 100 + '%', width: state.markRect.width * 100 + '%', height: state.markRect.height * 100 + '%' });
+});
+app.addEventListener('pointerup', () => { dragStart = null; });
+
+document.addEventListener('keydown', async (e) => {
+  const typing = e.target.matches('input,textarea,select');
+  if (e.key === 'Escape' && state.route.length) {
+    e.preventDefault();
+    if (state.carry) state.carry.cancel();
+    return back();
+  }
+  if (e.key === 'Enter' && e.target.id === 'q') {
+    const first = app.querySelector('[data-open]');
+    if (first) { e.preventDefault(); return open(first.dataset.open, first); }
+  }
+  if (e.key === '/' && !typing && state.page === 'library') { e.preventDefault(); document.getElementById('q').focus(); }
+  const p = e.target.closest && e.target.closest('#filters .pill');
+  if (p && ['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) {
+    const all = [...document.querySelectorAll('#filters .pill')], i = all.indexOf(p);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (all[to]) { e.preventDefault(); all[to].focus(); }
+  }
+  if (p && (e.key === 'Backspace' || e.key === 'Delete') && p.getAttribute('aria-pressed') === 'true') { e.preventDefault(); return togglePill(p); }
+});
+
+document.addEventListener('paste', async (e) => {
+  if (e.target.matches('input,textarea')) return;
+  e.preventDefault();
+  try {
+    const r = await call('paste', { keepOffClaude: false });
+    state.savedIds = r.ids; state.outcome = r.outcome || 'files';
+    return go('receipt');
+  } catch (err) { toast(err.message); }
+});
+
+document.getElementById('skip-library').addEventListener('click', (e) => { e.preventDefault(); const q = document.getElementById('q'); if (q) q.focus(); });
+
+// Calls from the Mac side.
+window.tasteEvent = async (ev) => {
+  if (ev.type === 'dropped') {
+    if (!ev.ids.length) return;
+    state.savedIds = ev.ids; state.outcome = 'files';
+    return go('receipt');
+  }
+  if (ev.type === 'changed') {
+    if (state.page === 'library') { await loadList(); results(); }
+    else if (['detail', 'assets'].includes(state.page) && (!ev.id || ev.id === state.id || (state.ref && state.ref.children.some((c) => c.id === ev.id)))) {
+      const focus = document.activeElement && document.activeElement.id;
+      if (focus === 'edit-note' || focus === 'moment' || focus === 'part-label') return;
+      await render({});
+      const el = focus && document.getElementById(focus);
+      if (el) el.focus();
+    }
+  }
+};
+window.tasteDrag = (on) => document.body.classList.toggle('dragging', on);
+window.tasteMenu = async (what) => {
+  if (what === 'find') { if (state.page !== 'library') { state.route = []; state.page = 'library'; await render({}); } document.getElementById('q').focus(); return; }
+  if (what === 'new') return go('new');
+  if (what === 'settings') return go('settings');
+  if (what === 'choose') return app.querySelector('[data-do="choose"]') ? app.querySelector('[data-do="choose"]').click() : (await go('new'), document.getElementById('choose-files').click());
+  if (what === 'export') return call('export').then((r) => { if (!r.cancelled) toast(`Exported ${r.references} references`); }).catch((e) => toast(e.message));
+  if (what === 'restore') return call('restore').then(async (r) => { if (!r.cancelled) { toast(`Restored ${r.references} references`); await render({}); } }).catch((e) => toast(e.message));
+};
+
+render({});
