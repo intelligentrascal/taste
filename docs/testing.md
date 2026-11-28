@@ -24,7 +24,7 @@ node e2e/addon-check.mjs brave https://www.diabrowser.com/ /path/to/scratch
 node e2e/addon-check.mjs firefox https://www.diabrowser.com/ /path/to/scratch
 ```
 
-A browser grants the add-on's activeTab permission only for a real key press or click. So the check builds the package for that browser, gives the copy access to every site, and starts a save when a page whose address ends in `#taste-check` finishes loading. The saving code is the add-on's own. The check passes when Taste names the right browser, keeps a complete visible screen, and keeps a whole page that is complete or marked incomplete.
+A browser grants the add-on's activeTab permission only for a real key press or click. The check builds the package for that browser and gives the copy access to every site. In Chromium it invokes the installed worker’s save handler for the loaded test page. In Firefox the copy starts a save when the page ending in `#taste-check` loads. Both run the add-on’s own saving code. The check passes when Taste names the right browser, keeps a complete visible screen, and keeps a whole page that is complete or marked incomplete.
 
 Arc cannot be driven this way, so it is checked by hand below.
 

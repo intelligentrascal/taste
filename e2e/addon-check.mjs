@@ -3,12 +3,10 @@
 //   node e2e/addon-check.mjs <chrome|brave|firefox> <public page url> <scratch folder>
 //
 // Taste must already be running (any library; a disposable one in TASTE_HOME is best). The browser opens with a
-// new empty profile inside the scratch folder and never touches the person's own profiles.
+// new empty profile inside the scratch folder, without taking over the desktop or using an existing profile.
 //
-// A browser grants activeTab only for a real key press or click, which automation cannot make. So this check loads
-// a copy of the add-on that also asks for every site and starts a save when a tab finishes loading a page whose
-// address ends in #taste-check. The saving code itself is the add-on's own, unchanged. The real key press is
-// checked by hand (docs/testing.md).
+// The copy asks for every site because automation cannot grant activeTab. The check invokes the real save
+// handler; the shortcut and toolbar gesture are checked by hand (docs/testing.md).
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -41,7 +39,8 @@ function addonCopy() {
   manifest.host_permissions = [...manifest.host_permissions, '<all_urls>'];
   manifest.permissions = [...new Set([...manifest.permissions, 'tabs'])];
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
-  fs.appendFileSync(path.join(dir, 'background.js'), `
+  // Firefox’s automation cannot evaluate in the add-on’s background document.
+  if (browserName === 'firefox') fs.appendFileSync(path.join(dir, 'background.js'), `
 // A page can report that it finished loading more than once; one check makes one save.
 const tasteChecked = new Set();
 api.tabs.onUpdated.addListener((tabId, info, tab) => {
@@ -81,7 +80,7 @@ const isFirefox = browserName === 'firefox';
 const browser = await puppeteer.launch({
   browser: isFirefox ? 'firefox' : 'chrome',
   executablePath: apps[browserName],
-  headless: false,
+  headless: true,
   userDataDir: profile,
   pipe: !isFirefox,
   enableExtensions: isFirefox ? undefined : [addon],
@@ -90,9 +89,18 @@ const browser = await puppeteer.launch({
 });
 try {
   if (isFirefox) await browser.installExtension(addon);
-  const page = (await browser.pages())[0] || (await browser.newPage());
+  const page = await browser.newPage();
   const target = `${pageUrl}#taste-check`;
   await page.goto(target, { waitUntil: 'load', timeout: 60000 });
+  if (!isFirefox) {
+    const service = await browser.waitForTarget((t) => t.type() === 'service_worker' && t.url().endsWith('/background.js'), { timeout: 5000 });
+    const worker = await service.worker();
+    const started = await worker.evaluate(async (url) => {
+      const tab = (await api.tabs.query({})).find((tab) => tab.url === url);
+      return tab ? saveTab(tab) : { ok: false, error: 'The test page is not open.' };
+    }, target);
+    if (!started.ok) throw new Error(started.error);
+  }
   const r = await findSave(target, since);
   const visible = r.captures.find((c) => c.kind === 'visible');
   const whole = r.captures.find((c) => c.kind === 'wholePage');
