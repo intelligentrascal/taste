@@ -9,7 +9,8 @@
 - **You chose.** Keep what you give it: sites, screenshots, images, links, GIFs, videos, animations, game moments, components and code, HTML, fonts, GitHub repositories, skills, and other files.
 - **Proposed.** A saved repository keeps its link, name, description and a dated picture of its front page. A saved skill keeps where it lives and which version, so a task you share it with reads and uses that exact version.
 - **You chose.** Taste starts on this Mac and starts with the screenshots and links from your best-designed-sites search. Phone saving and WhatsApp import stay for later.
-- **You chose.** A saved site keeps a dated picture of the whole page. Taste itself should be beautiful to browse. You iterate on its wireframes first, then choose its look in a dedicated design exploration, before app code.
+- **You chose.** A saved site keeps a dated picture of the whole page. After a URL save, you can also pick individual assets that page makes available. Only the assets you pick become separate private references linked to the page; the page capture stays as it was.
+- **You chose.** Taste itself should be beautiful to browse. The layout was iterated before the look was chosen. [Workshop](docs/workshop-handoff.md) is the look for the first Mac app.
 - **You chose.** Claude adds craft words that you can remove. The crew sees only the references you choose for a task.
 - **Proposed.** Save the original before capture or labelling. Require no folder or reason. Keep a bare name without guessing which work it refers to.
 - **Proposed.** Distinguish the visible-screen picture, the whole-page picture and evidence of motion. Mark incomplete evidence. Keep a clip you supplied separate from a link that opens elsewhere.
