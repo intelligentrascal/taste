@@ -35,7 +35,7 @@ function toast(text) {
 // ---------- state ----------
 const state = {
   page: 'library', id: '', route: [], query: '', filter: { kind: new Set(), trait: new Set(), label: new Set() }, picked: new Set(), tab: 'visible', session: '',
-  list: { items: [], total: 0, pills: [], tie: false }, ref: null, outcome: '', saveDraft: '', saveCrew: false, saveCrewFrom: '', saveOff: false,
+  list: { items: [], total: 0, pills: [], tie: false }, ref: null, saveResult: null, libraryScroll: 0,
   assetPicks: new Set(), assetResult: null, share: null, prepared: null, suggestAsk: '', suggestions: null, suggestPicks: new Set(),
   markRect: null, settings: null, lastOpened: '',
 };
@@ -51,17 +51,22 @@ function lead(eyebrow, title, text, art = true) {
   return `<div class="lead"><div><div class="eyebrow">${esc(eyebrow)}</div><h1 tabindex="-1">${esc(title)}</h1>${text ? `<p>${text}</p>` : ''}</div>${art ? mark() : ''}</div>`;
 }
 
-function go(page, { replace = false } = {}) {
-  if (!replace) state.route.push({ page: state.page, id: state.id, tab: state.tab, focus: document.activeElement?.id });
+function go(page) {
+  if (state.page === 'library') state.libraryScroll = scrollY;
+  state.route.push({ page: state.page, id: state.id, tab: state.tab, focus: document.activeElement?.id });
   state.page = page;
   return render({ focusLead: true });
 }
-function home() {
+async function home() {
+  if (state.page === 'library') { focusLibrary(); return; }
   state.route = [];
   state.page = 'library';
   state.id = '';
-  return render({ focusLead: true });
+  await render({});
+  window.scrollTo(0, state.libraryScroll);
+  focusLibrary();
 }
+function focusLibrary() { (document.getElementById('q') ?? document.getElementById('manual-paste'))?.focus({ preventScroll: true }); }
 function startSave() {
   if (state.page !== 'new') return go('new');
 }
@@ -71,19 +76,22 @@ async function back() {
   state.page = prev.page; state.id = prev.id; state.tab = prev.tab;
   if (prev.word !== undefined) guide.word = prev.word;
   await render({});
+  if (state.page === 'library' && prev.scroll === undefined) window.scrollTo(0, state.libraryScroll);
   if (prev.scroll !== undefined) window.scrollTo(0, prev.scroll);
   const el = prev.focus && document.getElementById(prev.focus);
   if (el) {
     el.focus({ preventScroll: prev.scroll !== undefined });
     const r = el.getBoundingClientRect();
     if (r.bottom < 0 || r.top > innerHeight) el.scrollIntoView({ block: 'center' });
-  }
+  } else if (state.page === 'library') focusLibrary();
 }
 
 // ---------- library ----------
+let listRequest = 0;
 async function loadList() {
-  const f = state.filter;
-  state.list = await call('list', { query: state.query, filter: { kind: [...f.kind], trait: [...f.trait], label: [...f.label] } });
+  const request = ++listRequest, f = state.filter;
+  const list = await call('list', { query: state.query, filter: { kind: [...f.kind], trait: [...f.trait], label: [...f.label] } });
+  if (request === listRequest) state.list = list;
 }
 
 const PLAY_MARK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="play" d="M5 3.5v9l7.5-4.5z"/><path class="pause" d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z"/></svg>';
@@ -184,8 +192,32 @@ function tile(i) {
   return `<article class="card${state.picked.has(i.id) ? ' selected' : ''}" data-ref="${i.id}">${thumb(i)}<div class="cardline"><input type="checkbox" aria-label="Choose ${esc(i.title)} to share" data-pick="${i.id}"${check(state.picked.has(i.id))}><div><button class="open" id="open-${i.id}" data-open="${i.id}">${esc(i.title)}</button><p class="description">${esc(i.kindLabel)} · ${esc(i.status)}${i.crewFind ? ' · Crew find' : ''}</p>${why}</div></div></article>`;
 }
 
+function saveButtons() {
+  return '<button class="btn primary" type="button" data-do="paste" id="manual-paste" aria-keyshortcuts="Meta+V">Paste <kbd aria-hidden="true">⌘V</kbd></button><button class="btn" type="button" data-do="choose" id="manual-choose">Choose files</button>';
+}
+
 function emptyLibrary() {
-  return `<section class="empty" id="drop-zone"><h2>Your library is empty</h2><p>Bring in what you have been pasting to the crew: drop screenshots, clips, fonts or files anywhere in this window, or paste links, one per line.</p><div class="row"><button class="btn primary" data-do="new" id="empty-save">Save a reference</button><button class="btn" data-do="choose" id="empty-choose">Choose files</button></div><p class="meta">In Arc, Chrome, Brave or Firefox, press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd> with the Save to Taste add-on to keep the page in front. Nothing asks for a folder, label or reason.</p></section>`;
+  return `<section class="empty" id="drop-zone">${mark('first-mark')}<h1 tabindex="-1">Save your first reference</h1><p>Paste links, code or text. Drop screenshots, GIFs or other files anywhere in this window.</p><div class="row">${saveButtons()}</div><div id="save-result" hidden></div></section>`;
+}
+
+function syncSaveResult() {
+  const box = document.getElementById('save-result'), r = state.saveResult;
+  if (!box || !r) return;
+  const count = r.saved.length + r.duplicates.length;
+  const one = count === 1 && !r.failed.length ? (r.saved[0] || r.duplicates[0]) : null;
+  const visible = new Set(state.list.items.map(i => i.id));
+  const hidden = new Set([...r.saved, ...r.duplicates].filter(i => !visible.has(i.id)).map(i => i.id)).size;
+  const lines = one ? [`${r.saved.length ? 'Saved' : 'Already in Taste'}: ${one.title}`] : [
+    r.saved.length ? `${r.saved.length} ${r.saved.length === 1 ? 'reference' : 'references'} saved.` : '',
+    r.duplicates.length ? `${r.duplicates.length} already in Taste.` : '',
+    r.failed.length ? `Could not save ${r.failed.length}: ${r.failed.join(', ')}.` : '',
+  ];
+  if (hidden) lines.push(one ? 'Not in the current view.' : `${hidden} not in the current view.`);
+  const text = lines.filter(Boolean).join(' ');
+  const html = `<p class="${r.failed.length ? 'problem' : 'okay'}">${esc(text)}</p><div class="row">${one ? `<button class="linkbtn" id="open-saved" data-open="${esc(one.id)}">Open reference</button>` : ''}${r.retryToken ? '<button class="linkbtn" id="retry-save" data-do="retry-save">Retry failed items</button>' : ''}</div>`;
+  if (box.dataset.rendered !== html) { box.innerHTML = html; box.dataset.rendered = html; }
+  box.hidden = false;
+  return text;
 }
 
 // ---------- filter pills ----------
@@ -222,7 +254,7 @@ function filtersMarkup() {
   return `<div class="filters" id="filters" role="group" aria-label="Filter the library">${groups}</div><div class="filterline" id="filterline"></div>`;
 }
 
-const KIND_PLURAL = { website: 'websites', image: 'images', video: 'local clips', videoLink: 'video links', font: 'fonts', html: 'HTML pages', code: 'code files', repository: 'GitHub repositories', skill: 'skills', name: 'name-only saves', file: 'files', asset: 'page assets' };
+const KIND_PLURAL = { website: 'websites', image: 'images', video: 'local clips', videoLink: 'video links', font: 'fonts', html: 'HTML pages', code: 'code files', text: 'pasted text', repository: 'GitHub repositories', skill: 'skills', name: 'name-only saves', file: 'files', asset: 'page assets' };
 const TRAIT_PHRASE = { crewFind: 'a crew find credit', note: 'a note', markedPart: 'a marked part', keptAssets: 'kept assets' };
 function filterSentence() {
   const f = state.filter, parts = [];
@@ -256,14 +288,14 @@ async function togglePill(b) {
   on ? set.add(b.dataset.value) : set.delete(b.dataset.value);
   b.setAttribute('aria-pressed', String(on));
   await loadList();
-  results();
+  syncLibrary();
   say(`${b.querySelector('span').textContent} ${on ? 'on' : 'off'}. ${state.list.items.length} shown.`);
 }
 
 async function clearFilters() {
   for (const g of GROUPS) state.filter[g.key].clear();
   await loadList();
-  results();
+  syncLibrary();
   const first = document.querySelector('#filters .pill');
   if (first) first.focus();
   say(`Filters cleared. ${state.list.items.length} shown.`);
@@ -319,7 +351,7 @@ function results() {
   const box = document.getElementById('results');
   if (!box) return;
   const { items, total, tie } = state.list;
-  if (!total) { box.innerHTML = emptyLibrary(); delete box.dataset.built; return; }
+  if (!total) return;
   if (!box.dataset.built) {
     box.innerHTML = `${filtersMarkup()}<div id="summary"></div><div id="listing-wrap"></div>`;
     box.dataset.built = '1';
@@ -347,9 +379,23 @@ function results() {
 }
 
 function library() {
-  return chrome('Taste / Library', '<span>Library stored on this Mac</span>') + `<div class="content">${lead('Private reference library', 'Library', 'Search your saved references by name or by a detail you remember.')}
-  <div class="bar"><label class="sr" for="q">Search by title or a detail you remember</label><input type="search" id="q" placeholder="Search by title or a detail you remember" value="${esc(state.query)}" autocomplete="off"><button class="btn" data-do="suggest" id="suggest-entry">Suggest for a task</button><button class="btn primary" data-do="new" id="save-entry">Save a reference</button></div>
-  <div id="results"></div></div>`;
+  const head = chrome('Library', '<span class="meta">On this Mac</span>');
+  if (!state.list.total) return head + emptyLibrary();
+  return head + `<div class="content library-content"><h1 class="sr" tabindex="-1">Library</h1>
+  <div class="bar library-bar"><label class="sr" for="q">Search your references</label><input type="search" id="q" placeholder="Search your references" value="${esc(state.query)}" autocomplete="off">${saveButtons()}<button class="btn" data-do="suggest" id="suggest-entry">Suggest for a task</button></div>
+  <div id="save-result" hidden></div><div id="results"></div></div>`;
+}
+
+function syncLibrary() {
+  if (state.page !== 'library') return;
+  const focus = document.activeElement?.id;
+  const y = scrollY;
+  if (Boolean(document.getElementById('results')) !== Boolean(state.list.total)) app.innerHTML = library();
+  syncSaveResult();
+  results();
+  if (focus && document.activeElement === document.body) document.getElementById(focus)?.focus({ preventScroll: true });
+  document.getElementById('skip-library').hidden = !state.list.total;
+  window.scrollTo(0, y);
 }
 
 // ---------- detail ----------
@@ -447,6 +493,12 @@ function stageFor(d) {
   return { stage, info };
 }
 
+app.addEventListener('submit', (e) => {
+  if (e.target.id !== 'save-name') return;
+  e.preventDefault();
+  manualAction('saveName', { text: document.getElementById('save-input').value });
+});
+
 function detail() {
   const d = state.ref;
   if (!d) return library();
@@ -455,6 +507,7 @@ function detail() {
   const labels = r.keepOffClaude ? '<p>Kept off Claude. Nothing from this reference is sent.</p>'
     : r.labels.length ? `<div class="labels">${r.labels.map((l) => `<span class="labelchip"><button type="button" class="labelword" id="label-${slug(l.word)}" data-guide-word="${esc(l.word)}" aria-label="${esc(l.word)}, open in the Guide">${esc(l.word)}</button><button type="button" class="labelremove" data-remove-label="${esc(l.word)}" aria-label="Remove craft word ${esc(l.word)}">×</button></span>`).join('')}</div>`
       : `<p class="meta">${esc(r.labelState || 'No craft words yet.')}</p>`;
+  const labelAction = !r.keepOffClaude && r.kind !== 'name' ? '<button class="btn" data-do="label-now" id="label-now">Ask Claude for craft words</button>' : '';
   const source = r.url ? `<button class="btn" data-external="${esc(r.url)}">${esc(host(r.url))} · Open source</button>` : '<p>No source added.</p>';
   const repo = r.repository && r.repository.description ? `<p>${esc(r.repository.description)}</p>` : '';
   return chrome(`Taste / Library / ${esc(r.title)}`, '<button id="item-share" class="btn primary" data-do="item-share">Share reference</button>') + `<div class="content">${lead(d.kindLabel, r.title, esc(d.status) + (r.crewFind ? ` · Crew find from ${esc(r.crewFind.from)}` : ''), false)}
@@ -462,53 +515,35 @@ function detail() {
   <aside class="panel"><h3>Source</h3>${source}${repo}<p class="meta">Saved ${fmtTime(r.savedAt)} from ${esc(r.savedFrom)}</p>
   <div class="line"><h3>Description</h3><p>${esc(r.description || 'No description.')}</p></div>
   <div class="line"><label for="edit-note"><strong>Your note</strong></label><textarea id="edit-note" placeholder="Add a note">${esc(r.note)}</textarea></div>
-  <div class="line"><h3>Craft labels</h3>${labels}<label class="choice"><input type="checkbox" id="item-private"${check(r.keepOffClaude)}>Keep off Claude</label><p class="meta">Craft words are suggestions you can remove. They are not your preferences.</p></div>
+  <div class="line"><label for="crew-from"><strong>Crew credit</strong></label><input id="crew-from" value="${esc(r.crewFind?.from)}" placeholder="Found by"></div>
+  <div class="line"><h3>Craft labels</h3>${labels}${labelAction}<label class="choice"><input type="checkbox" id="item-private"${check(r.keepOffClaude)}>Keep off Claude</label><p class="meta">Craft words are suggestions you can remove. They are not your preferences.</p></div>
   <div class="line row spread"><button class="btn danger" data-do="delete" id="delete">Remove from Taste</button></div></aside></div></div>`;
 }
 
 // ---------- saving ----------
-function save() {
-  return chrome('Taste / Save a reference') + `<div class="content sheet">${lead('Keep the original first', 'Save a reference', 'No folder, label or reason required.', false)}
-  <section class="panel"><label for="save-input">Paste links, one per line, or type a name</label><textarea id="save-input" placeholder="https://www.clay.com/" rows="3">${esc(state.saveDraft)}</textarea>
-  <div id="drop-zone" class="drop"><strong>Drop files anywhere in this window</strong><p class="meta">Screenshots, pictures, GIFs, clips, fonts, HTML pages, code and other files are kept as they are.</p><button class="btn" data-do="choose" id="choose-files">Choose files</button></div>
-  <label class="choice"><input id="save-crew" type="checkbox"${check(state.saveCrew)}>This is a crew find</label>
-  <div ${state.saveCrew ? '' : 'hidden'} id="crew-from-row"><label for="crew-from">Found on</label> <input id="crew-from" value="${esc(state.saveCrewFrom)}" placeholder="Mobbin"></div>
-  <label class="choice"><input id="save-off" type="checkbox"${check(state.saveOff)}>Keep off Claude</label><p class="meta">Choose this before saving if nothing from the reference should be sent for craft words.</p>
-  <p id="save-problem" class="problem" role="alert"></p>
-  <div class="row spread"><button class="btn" data-do="back">Cancel</button><button class="btn primary" data-do="save" id="save-button">Save</button></div></section>
-  <details class="panel"><summary><strong>Saving from Arc, Chrome, Brave and Firefox</strong></summary><ol class="steps"><li>Install the Save to Taste add-on once in each browser (File › Show Browser Add-on in Finder).</li><li>Keep Taste open.</li><li>Press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd> on any page. Taste keeps the link first, then a picture of the screen and of the whole page.</li></ol><p class="meta">A page taller than 16,000 px, or one that blocks scrolling, is kept and marked incomplete.</p></details></div>`;
+function saveName() {
+  return chrome('Taste / Save a reference') + `<div class="content sheet">${lead('Name only', 'Save a reference by name', 'Taste keeps the name without guessing a source.', false)}
+  <form id="save-name" class="panel"><label for="save-input">Reference name</label><input type="text" id="save-input" required>
+  <div class="row spread"><button type="button" class="btn" data-do="back">Cancel</button><button type="submit" class="btn primary">Save name</button></div></form></div>`;
 }
 
-function receipt() {
-  const texts = { name: ['Name saved', 'Kept exactly as typed. No source was guessed.'], duplicate: ['Already in Taste', 'The existing reference stays as it was. Capture it again from its page for a newer picture.'], new: ['Original saved', 'The link is kept. Pictures, page assets and craft words follow without changing it.'], files: ['Files saved', 'Each original file is kept unchanged.'] };
-  const [h, p] = texts[state.outcome] || texts.new;
-  const ids = state.savedIds || [];
-  return chrome('Taste / Save result') + `<div class="content sheet">${lead('Saved on this Mac', h, esc(p), false)}<section class="notice"><h3>${ids.length} reference${ids.length === 1 ? '' : 's'}</h3><div class="row">${ids.length === 1 ? '<button class="btn primary" data-open="' + esc(ids[0]) + '" id="open-receipt">Open reference</button>' : ''}<button class="btn" data-do="home" id="to-library">Back to library</button><button class="btn" data-do="new" id="save-another">Save another</button></div></section></div>`;
+async function receiveSave(r, previous = null) {
+  if (r.cancelled) return;
+  if (r.problem) { toast(r.problem); return; }
+  state.saveResult = previous ? { ...r, saved: [...previous.saved, ...r.saved], duplicates: [...previous.duplicates, ...r.duplicates] } : r;
+  if (state.page !== 'library') await home();
+  else { await loadList(); syncLibrary(); }
+  say(syncSaveResult() || '');
+  if (previous) (document.getElementById('retry-save') ?? document.getElementById('open-saved') ?? document.getElementById('manual-paste'))?.focus({ preventScroll: true });
 }
 
-async function doSave() {
-  const text = document.getElementById('save-input').value.trim();
-  const problem = document.getElementById('save-problem');
-  if (!text) { problem.textContent = 'Paste a link, type a name, or drop files.'; document.getElementById('save-input').focus(); return; }
-  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
-  const urlish = (l) => /^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(l);
-  const entries = lines.length > 1 && lines.every(urlish) ? lines : [text];
-  const opts = { keepOffClaude: state.saveOff, crewFrom: state.saveCrew ? (state.saveCrewFrom || 'the crew') : '' };
-  const ids = []; let outcome = 'new';
-  for (const e of entries) {
-    const r = await call('saveText', { text: e, ...opts });
-    ids.push(r.id); outcome = entries.length === 1 ? r.outcome : 'new';
-  }
-  say(`${ids.length} saved.`);
-  if (state.page !== 'new' || !problem.isConnected) return;
-  state.saveDraft = '';
-  return showReceipt(ids, outcome);
-}
-
-function showReceipt(ids, outcome) {
-  state.savedIds = ids;
-  state.outcome = outcome;
-  return go('receipt', { replace: state.page === 'new' });
+let saving = false;
+async function manualAction(method, params, previous) {
+  if (saving) return;
+  saving = true;
+  try { await receiveSave(await call(method, params), previous); }
+  catch (err) { toast(err.message); }
+  finally { saving = false; }
 }
 
 // ---------- page assets ----------
@@ -642,13 +677,13 @@ function settings() {
   const s = state.settings;
   const l = s.labels;
   return chrome('Taste / Settings') + `<div class="content sheet">${lead('This Mac', 'Settings', '', false)}
-  <section class="panel"><h3>Craft words from Claude</h3><label class="choice"><input type="checkbox" id="labels-on"${check(l.enabled)}>Add craft words after each save</label><label for="labels-limit">Requests per day</label><input id="labels-limit" type="number" min="0" max="200" value="${l.dailyLimit}"><p class="meta">${l.usedToday} used today. Each request sends the title, link, description and first-screen picture of one reference, never one kept off Claude. Saving and search never wait for it.</p><button class="btn" data-do="save-settings">Save settings</button></section>
+  <section class="panel"><h3>Craft words from Claude</h3><label class="choice"><input type="checkbox" id="labels-on"${check(l.enabled)}>Add craft words after browser add-on saves</label><label for="labels-limit">Requests per day</label><input id="labels-limit" type="number" min="0" max="200" value="${l.dailyLimit}"><p class="meta">${l.usedToday} used today. Each request sends the title, link, description and first-screen picture of one reference, never one kept off Claude. Saving and search never wait for it.</p><button class="btn" data-do="save-settings">Save settings</button></section>
   <section class="panel"><h3>Library</h3><p>Kept as ordinary files on this Mac. ${s.count} references.</p><p class="mono">${esc(s.libraryPath)}</p><div class="row"><button class="btn" data-do="export">Export library</button><button class="btn" data-do="restore">Restore from export</button></div></section>
   <section class="panel"><h3>Browser saving</h3><p>Taste listens for the Save to Taste add-on on this Mac only, at port ${s.port}. Press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd> in Arc, Chrome, Brave or Firefox.</p></section></div>`;
 }
 
 // ---------- rendering ----------
-const views = { library, detail, new: save, receipt, assets, mark: markView, share: shareView, prepared, suggest, settings, guide: () => guideHome(), word: () => guideWord() };
+const views = { library, detail, new: saveName, assets, mark: markView, share: shareView, prepared, suggest, settings, guide: () => guideHome(), word: () => guideWord() };
 
 async function render({ focusLead = false, carry = null } = {}) {
   if (state.page === 'library') await loadList();
@@ -662,11 +697,11 @@ async function render({ focusLead = false, carry = null } = {}) {
   const arrived = state.shownPage !== undefined && (state.shownPage !== state.page || state.shownId !== state.id);
   state.shownPage = state.page; state.shownId = state.id;
   document.getElementById('skip-library').hidden = state.page !== 'library';
-  if (state.page === 'library') results();
+  if (state.page === 'library') syncLibrary();
   if (state.page === 'detail') afterDetail(carry);
   if (state.page === 'guide' || state.page === 'word') guideAfter();
   if (arrived) enterView(Boolean(carry));
-  if (focusLead) { const h = app.querySelector('h1'); if (h) h.focus({ preventScroll: true }); }
+  if (focusLead) { const h = state.page === 'new' ? document.getElementById('save-input') : app.querySelector('h1'); if (h) h.focus({ preventScroll: true }); }
   if ((state.page !== 'library' && state.page !== 'guide') || focusLead) window.scrollTo(0, 0);
 }
 
@@ -686,7 +721,7 @@ async function afterDetail(carry) {
   const pre = document.getElementById('code-view');
   if (pre) {
     const r = state.ref.reference;
-    try { const res = await fetch(`${fileUrl(state.ref.fileBase)}${r.original.file}`); pre.textContent = await res.text(); } catch (e) { pre.textContent = 'This file could not be shown.'; }
+    try { const res = await fetch(`${fileUrl(state.ref.fileBase)}${r.original.file}`); if (!res.ok) throw new Error(); pre.textContent = await res.text(); } catch (e) { pre.textContent = 'This file could not be shown.'; }
   }
   // Carry the chosen thumbnail into the evidence stage once, so the detail reads as the item that was chosen.
   const img = document.querySelector('[data-stage-img]');
@@ -699,6 +734,7 @@ async function afterDetail(carry) {
 }
 
 async function open(id, from) {
+  if (state.page === 'library') state.libraryScroll = scrollY;
   const thumbEl = from && from.closest('.card') && from.closest('.card').querySelector('img[data-thumb]');
   const carry = thumbEl ? thumbEl.getBoundingClientRect() : null;
   state.route.push({ page: state.page, id: state.id, tab: state.tab, focus: from && from.id });
@@ -710,9 +746,7 @@ async function open(id, from) {
 let searchTimer = 0;
 app.addEventListener('input', (e) => {
   const t = e.target;
-  if (t.id === 'q') { state.query = t.value; clearTimeout(searchTimer); searchTimer = setTimeout(async () => { await loadList(); results(); }, 120); }
-  if (t.id === 'save-input') state.saveDraft = t.value;
-  if (t.id === 'crew-from') state.saveCrewFrom = t.value;
+  if (t.id === 'q') { state.query = t.value; clearTimeout(searchTimer); searchTimer = setTimeout(async () => { await loadList(); syncLibrary(); }, 120); }
   if (t.id === 'task-ask') state.suggestAsk = t.value;
   if (t.id === 'font-text') document.getElementById('specimen').textContent = t.value;
   if (t.id === 'share-message') { state.share.message = t.value; refreshPreview(); }
@@ -734,8 +768,7 @@ function refreshPreview(now = false) {
 app.addEventListener('change', async (e) => {
   const t = e.target;
   if (t.dataset.pick) { t.checked ? state.picked.add(t.dataset.pick) : state.picked.delete(t.dataset.pick); results(); const el = app.querySelector(`[data-pick="${t.dataset.pick}"]`); if (el) el.focus(); }
-  if (t.id === 'save-crew') { state.saveCrew = t.checked; document.getElementById('crew-from-row').hidden = !t.checked; }
-  if (t.id === 'save-off') state.saveOff = t.checked;
+  if (t.id === 'crew-from') { await call('update', { id: state.id, crewFrom: t.value }); say('Crew credit updated.'); }
   if (t.id === 'item-private') { await call('update', { id: state.id, keepOffClaude: t.checked }); say(t.checked ? 'Kept off Claude.' : 'Claude may add craft words.'); await render({}); document.getElementById('item-private').focus(); }
   if (t.id === 'edit-note') { await call('update', { id: state.id, note: t.value }); say('Note saved.'); }
   if (t.name === 'session') { const id = t.id; state.session = t.value; await render({}); document.getElementById(id).focus(); }
@@ -762,13 +795,10 @@ app.addEventListener('click', async (e) => {
       case 'back': return back();
       case 'home': return home();
       case 'guide': return openGuide();
-      case 'new': return startSave();
-      case 'choose': {
-        const r = await call('chooseFiles', { keepOffClaude: state.saveOff, crewFrom: state.saveCrew ? (state.saveCrewFrom || 'the crew') : '' });
-        if (r.ids.length) return showReceipt(r.ids, 'files');
-        return;
-      }
-      case 'save': return doSave();
+      case 'paste': return manualAction('paste');
+      case 'choose': return manualAction('chooseFiles');
+      case 'retry-save': return manualAction('retryManualSave', { token: state.saveResult.retryToken }, state.saveResult);
+      case 'label-now': await call('labelNow', { id: state.id }); toast('Craft words requested.'); return;
       case 'suggest': state.suggestions = null; state.suggestPicks = new Set(); return go('suggest');
       case 'run-suggest': state.suggestions = await call('suggest', { ask: state.suggestAsk }); state.suggestPicks = new Set(); app.innerHTML = suggest(); say(`${state.suggestions.items.length} suggestions. None chosen.`); return;
       case 'share-suggested': return openShare([...state.suggestPicks]);
@@ -842,17 +872,17 @@ app.addEventListener('pointermove', (e) => {
 app.addEventListener('pointerup', () => { dragStart = null; });
 
 document.addEventListener('keydown', async (e) => {
-  const typing = e.target.matches('input,textarea,select');
+  const typing = isEditable(e.target) || e.target.matches('select');
   if (e.key === 'Escape' && state.route.length) {
     e.preventDefault();
     if (state.carry) state.carry.cancel();
     return back();
   }
   if (e.key === 'Enter' && e.target.id === 'q') {
-    const first = app.querySelector('[data-open]');
+    const first = app.querySelector('#results [data-open]');
     if (first) { e.preventDefault(); return open(first.dataset.open, first); }
   }
-  if (e.key === '/' && !typing && state.page === 'library') { e.preventDefault(); document.getElementById('q').focus(); }
+  if (e.key === '/' && !typing && state.page === 'library') { e.preventDefault(); focusLibrary(); }
   if (e.key === '/' && !typing && state.page === 'guide') { e.preventDefault(); document.getElementById('gq').focus(); }
   const p = e.target.closest && e.target.closest('#filters .pill');
   if (p && ['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) {
@@ -863,40 +893,40 @@ document.addEventListener('keydown', async (e) => {
   if (p && (e.key === 'Backspace' || e.key === 'Delete') && p.getAttribute('aria-pressed') === 'true') { e.preventDefault(); return togglePill(p); }
 });
 
-document.addEventListener('paste', async (e) => {
-  if (e.target.matches('input,textarea')) return;
+function isEditable(element) {
+  return element?.isContentEditable || element?.matches?.('textarea, input:not([type=checkbox],[type=radio],[type=button],[type=file])');
+}
+window.tasteIsEditing = () => Boolean(isEditable(document.activeElement));
+
+document.addEventListener('paste', (e) => {
+  if (isEditable(e.target) || !inWindow) return;
   e.preventDefault();
-  try {
-    const r = await call('paste', { keepOffClaude: false });
-    return showReceipt(r.ids, r.outcome || 'files');
-  } catch (err) { toast(err.message); }
+  manualAction('paste');
 });
 
 document.getElementById('skip-library').addEventListener('click', (e) => { e.preventDefault(); const q = document.getElementById('q'); if (q) q.focus(); });
 
 // Calls from the Mac side.
 window.tasteEvent = async (ev) => {
-  if (ev.type === 'dropped') {
-    if (!ev.ids.length) return;
-    return showReceipt(ev.ids, 'files');
-  }
+  if (ev.type === 'dropped') return receiveSave(ev.result);
   if (ev.type === 'changed') {
-    if (state.page === 'library') { await loadList(); results(); }
+    if (state.page === 'library') { await loadList(); syncLibrary(); }
     else if (['detail', 'assets'].includes(state.page) && (!ev.id || ev.id === state.id || (state.ref && state.ref.children.some((c) => c.id === ev.id)))) {
       const focus = document.activeElement && document.activeElement.id;
-      if (focus === 'edit-note' || focus === 'moment' || focus === 'part-label') return;
+      if (focus === 'edit-note' || focus === 'moment' || focus === 'part-label' || focus === 'crew-from') return;
       await render({});
       const el = focus && document.getElementById(focus);
       if (el) el.focus();
     }
   }
 };
-window.tasteDrag = (on) => document.body.classList.toggle('dragging', on);
+window.tasteDrag = (on) => { document.getElementById('drop-feedback').hidden = !on; };
 window.tasteMenu = async (what) => {
-  if (what === 'find') { if (state.page !== 'library') await home(); document.getElementById('q').focus(); return; }
+  if (what === 'find') return home();
   if (what === 'new') return startSave();
   if (what === 'settings') return go('settings');
-  if (what === 'choose') return app.querySelector('[data-do="choose"]') ? app.querySelector('[data-do="choose"]').click() : (await startSave(), document.getElementById('choose-files').click());
+  if (what === 'choose') return manualAction('chooseFiles');
+  if (what === 'paste') return manualAction('paste');
   if (what === 'export') return call('export').then((r) => { if (!r.cancelled) toast(`Exported ${r.references} references`); }).catch((e) => toast(e.message));
   if (what === 'restore') return call('restore').then(async (r) => { if (!r.cancelled) { toast(`Restored ${r.references} references`); await render({}); } }).catch((e) => toast(e.message));
 };

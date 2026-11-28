@@ -5,6 +5,7 @@
 `./scripts/test.sh` runs the TasteCore tests with the Command Line Tools' Testing framework. Each suite names the agreed rule it guards:
 
 - **Saving:** the original is kept byte for byte, a bare name is not guessed, a skill link keeps its source, path and ref, a video link keeps its moment, and paths outside a reference are refused.
+- **Manual clipboard input:** split a paste only when each nonblank line is a link; otherwise persist the verbatim text as an inert original.
 - **Capture verdicts:** a page is complete only when the capture reached its bottom, and a page past 16,000 px says where it ended.
 - **Sharing:** only the chosen reference is shared, copies need permission and match the original, and notes stay out unless included.
 - **Labels:** only craft-vocabulary words survive, removed words stay out, and a reference kept off Claude is never sent.
@@ -62,7 +63,7 @@ It takes about a minute and a half. It runs in Chrome, so it cannot hear sound o
 1. **The real shortcut.** In Arc, Chrome, Brave and Firefox, install the matching add-on package as the README says. Check that Arc shows no warning for Save to Taste. Open a public page and press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd>. Taste should show the page within a second, with its link, then the visible screen, then the whole page. The badge should read OK.
 2. **Live cards with Reduce Motion.** Turn on Reduce Motion in System Settings, Accessibility, Display. Moving cards should hold a still with a play control, and pressing it should play only that card.
 3. **Guide examples with Reduce Motion and sound.** Open the Guide, open Easing and press Play. It should move only on the press. Turn on Reduce Motion and press Play again. The example should jump to its end, with a line saying so. Open Pitch and press Play. You should hear a short tone only on the press.
-4. **Live craft labels.** With labels on and a daily limit set, save a public page. Within a minute, craft words from the vocabulary should appear on it. This spends requests from the Claude plan on this Mac.
+4. **Live craft labels.** With labels on and a daily limit set, save a public page using the add-on or request craft words from an existing reference. Manual saves alone should send nothing. A live label check spends requests from the Claude plan on this Mac; use `TASTE_CLAUDE` with a local recorder for the manual-save privacy check.
 5. **A share read on another computer.** Prepare a share of one reference with one copy. Hand only the prepared folder to a reader on another computer. The reader should identify the reference, the part to study and the note without opening Taste. The picture's SHA-256 should match the one in `share.txt`.
 6. **Guide examples in the Mac app, by ear.** In Taste itself, not a browser, open the Guide and check that the tiles are drawn.
    - Open Kerning and move its slider, then open Easing and switch its versions.

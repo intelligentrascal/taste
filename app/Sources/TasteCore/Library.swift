@@ -271,6 +271,12 @@ public final class Library: @unchecked Sendable {
         return try create(ref)
     }
 
+    public func importPastedText(_ text: String, now: Date = Date()) throws -> Reference {
+        var ref = Reference(id: Library.newId(at: now), kind: .text, title: "Pasted text", savedAt: now, savedFrom: "pasted text")
+        ref.original = try store(Data(text.utf8), in: ref.id, subfolder: "original", name: "Pasted text.txt", contentType: "text/plain")
+        return try create(ref)
+    }
+
     /// Adds a capture file to a reference without touching its other captures.
     @discardableResult
     public func addCapture(to id: String, kind: CaptureKind, data: Data?, ext: String, via: String, session: String,

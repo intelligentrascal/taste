@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import UniformTypeIdentifiers
 import TasteCore
 
 struct APIError: Error, LocalizedError {
@@ -16,6 +17,9 @@ final class TasteAPI {
     var notify: (_ event: [String: Any]) -> Void = { _ in }
     var vocabulary: [VocabularyWord]
     var guide: [GuideArea] = []
+    var pasteboard: NSPasteboard { checkPasteboard ?? .general }
+    var checkPasteboard: NSPasteboard?
+    private var pendingManualSave: (token: String, inputs: [ManualInput])?
 
     init(library: Library, labeler: Labeler, capturer: SiteCapturer, vocabulary: [VocabularyWord]) {
         self.library = library; self.labeler = labeler; self.capturer = capturer; self.vocabulary = vocabulary
@@ -31,10 +35,17 @@ final class TasteAPI {
         case "list": return list(p)
         case "guide": return jsonObject(guide)
         case "get": return try get(str(p, "id"))
-        case "saveText": return try await saveText(p)
-        case "chooseFiles": return try await chooseFiles(p)
-        case "importPaths": return try importPaths((p["paths"] as? [String]) ?? [], p)
-        case "paste": return try await paste(p)
+        case "saveName":
+            let name = try str(p, "text")
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw APIError(message: "Type a name first.") }
+            return saveManual([.name(name)])
+        case "chooseFiles": return chooseFiles()
+        case "paste": return paste(from: pasteboard)
+        case "retryManualSave":
+            guard let pending = pendingManualSave, pending.token == (p["token"] as? String) else {
+                throw APIError(message: "That save is no longer available to retry.")
+            }
+            return saveManual(pending.inputs)
         case "update": return try update(p)
         case "captureAgain": return try captureAgain(str(p, "id"))
         case "markPart": return try markPart(p)
@@ -44,7 +55,12 @@ final class TasteAPI {
         case "sharePrepare": return jsonObject(try Sharing.prepare(try decodeJSON(ShareRequest.self, from: p["request"] ?? [:]), library: library))
         case "suggest": return suggest(p)
         case "labelSettings": return labelSettings(p)
-        case "labelNow": let id = try str(p, "id"); Task { await labeler.label(id); changed(id) }; return ["ok": true]
+        case "labelNow":
+            let id = try str(p, "id")
+            guard let ref = library.get(id), !ref.keepOffClaude else { throw APIError(message: "This reference cannot be sent to Claude.") }
+            guard labeler.settings().enabled else { throw APIError(message: "Turn on craft words in Settings to ask Claude.") }
+            startLabels(id)
+            return ["ok": true]
         case "copyText": NSPasteboard.general.clearContents(); NSPasteboard.general.setString(try str(p, "text"), forType: .string); return ["ok": true]
         case "reveal": NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: try str(p, "path"))]); return ["ok": true]
         case "openExternal":
@@ -115,6 +131,7 @@ final class TasteAPI {
         case .asset: return "\(r.asset?.format ?? "File") · from a saved page"
         case .image: return r.crewFind != nil ? "Crew find" : (CardPreview.of(r, in: library).moves ? "Moving picture" : "Picture")
         case .code: return "Code"
+        case .text: return "Pasted text"
         case .file: return "File"
         }
     }
@@ -158,19 +175,16 @@ final class TasteAPI {
         Task { await labeler.label(id); changed(id) }
     }
 
-    func saveText(_ p: [String: Any]) async throws -> [String: Any] {
-        let text = try str(p, "text").trimmingCharacters(in: .whitespacesAndNewlines)
-        let keepOff = (p["keepOffClaude"] as? Bool) ?? false
-        let crew = (p["crewFrom"] as? String).flatMap { $0.isEmpty ? nil : CrewFind(from: $0) }
+    private func saveLink(_ text: String) throws -> (Reference, duplicate: Bool) {
         if let u = Links.parseURL(text), let existing = library.all().first(where: { $0.url == u.absoluteString && $0.parent == nil }) {
-            return ["id": existing.id, "outcome": "duplicate"]
+            return (existing, true)
         }
         let thing = Links.classify(text)
         let now = Date()
         var ref: Reference
         switch thing {
-        case .name(let words):
-            ref = Reference(id: Library.newId(at: now), kind: .name, title: words, savedAt: now, savedFrom: "typed")
+        case .name:
+            throw APIError(message: "This link could not be read.")
         case .website(let u):
             ref = Reference(id: Library.newId(at: now), kind: .website, title: Links.fallbackTitle(for: u), url: u.absoluteString, savedAt: now, savedFrom: "pasted link")
         case .repository(let owner, let name, let u):
@@ -184,13 +198,10 @@ final class TasteAPI {
             ref = Reference(id: Library.newId(at: now), kind: .videoLink, title: Links.fallbackTitle(for: u), url: u.absoluteString, savedAt: now, savedFrom: "pasted link")
             ref.moment = moment
         }
-        ref.keepOffClaude = keepOff
-        ref.crewFind = crew
         try library.create(ref)
-        changed(ref.id)
         let id = ref.id
-        Task { await self.enrich(id); self.startLabels(id) }
-        return ["id": id, "outcome": ref.kind == .name ? "name" : "new"]
+        Task { await self.enrich(id) }
+        return (ref, false)
     }
 
     /// Lookups and pictures run after the original is on disk; each failure leaves the saved link in place.
@@ -272,24 +283,39 @@ final class TasteAPI {
         return PageAssets(state: candidates.isEmpty ? .none : .found, detail: nil, candidates: candidates)
     }
 
-    func fileOptions(_ p: [String: Any]) -> (Bool, CrewFind?) {
-        ((p["keepOffClaude"] as? Bool) ?? false, (p["crewFrom"] as? String).flatMap { $0.isEmpty ? nil : CrewFind(from: $0) })
-    }
-
-    func importPaths(_ paths: [String], _ p: [String: Any], from: String = "dropped file") throws -> [String: Any] {
-        let (keepOff, crew) = fileOptions(p)
-        var ids: [String] = []
-        for path in paths {
-            let url = URL(fileURLWithPath: path)
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue else { continue }
-            let ref = try library.importFile(url, savedFrom: from, keepOffClaude: keepOff, crewFind: crew)
-            if ref.kind == .font { describeFont(ref) }
-            ids.append(ref.id)
-            startLabels(ref.id)
+    func saveManual(_ inputs: [ManualInput]) -> [String: Any] {
+        var saved: [[String: String]] = [], duplicates: [[String: String]] = []
+        var failed: [ManualInput] = []
+        for input in inputs {
+            do {
+                let ref: Reference
+                switch input {
+                case .link(let source):
+                    let (link, duplicate) = try saveLink(source)
+                    if duplicate {
+                        duplicates.append(["id": link.id, "title": link.title])
+                        continue
+                    }
+                    ref = link
+                case .name(let name):
+                    ref = try library.create(Reference(id: Library.newId(), kind: .name, title: name, savedAt: Date(), savedFrom: "typed"))
+                case .text(let text): ref = try library.importPastedText(text)
+                case .picture(let bytes, let name): ref = try library.importData(bytes, name: name, savedFrom: "pasted picture")
+                case .file(let url, let source):
+                    guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                        throw APIError(message: "Choose a file, not a folder.")
+                    }
+                    ref = try library.importFile(url, savedFrom: source)
+                    if ref.kind == .font { describeFont(ref) }
+                }
+                saved.append(["id": ref.id, "title": library.get(ref.id)?.title ?? ref.title])
+            } catch {
+                failed.append(input)
+            }
         }
-        changed(ids.first)
-        return ["ids": ids]
+        let token = failed.isEmpty ? "" : UUID().uuidString
+        pendingManualSave = failed.isEmpty ? nil : (token, failed)
+        return ["saved": saved, "duplicates": duplicates, "failed": failed.map(\.displayName), "retryToken": token]
     }
 
     func describeFont(_ r: Reference) {
@@ -300,44 +326,41 @@ final class TasteAPI {
         _ = try? library.update(r.id) { $0.font = FontInfo(family: family, style: style); $0.title = family + (style.map { " \($0)" } ?? "") }
     }
 
-    func chooseFiles(_ p: [String: Any]) async throws -> [String: Any] {
+    func chooseFiles() -> [String: Any] {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.prompt = "Save to Taste"
-        guard panel.runModal() == .OK else { return ["ids": []] }
-        return try importPaths(panel.urls.map { $0.path }, p, from: "chosen file")
+        guard panel.runModal() == .OK else { return ["cancelled": true] }
+        return saveManual(panel.urls.map { .file($0, from: "chosen file") })
     }
 
-    func paste(_ p: [String: Any]) async throws -> [String: Any] {
-        let pb = NSPasteboard.general
+    func paste(from pb: NSPasteboard) -> [String: Any] {
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            return try importPaths(urls.map { $0.path }, p, from: "pasted file")
+            return saveManual(urls.map { .file($0, from: "pasted file") })
         }
-        for (type, ext) in [(NSPasteboard.PasteboardType.png, "png"), (.tiff, "tiff")] {
-            if let data = pb.data(forType: type) {
-                let (keepOff, crew) = fileOptions(p)
-                var bytes = data, e = ext
-                if ext == "tiff", let img = Imaging.load(data), let png = Imaging.encode(img) { bytes = png; e = "png" }
-                let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-                let ref = try library.importData(bytes, name: "Pasted picture \(f.string(from: Date())).\(e)", savedFrom: "pasted picture", keepOffClaude: keepOff, crewFind: crew)
-                changed(ref.id); startLabels(ref.id)
-                return ["ids": [ref.id]]
+        let supported = ["gif", "svg", "webp", "avif", "heic", "png", "jpeg", "jpg", "bmp", "tiff"]
+        let images: [ManualInput] = (pb.pasteboardItems ?? []).compactMap { item in
+            // Prefer source formats, especially GIF, over the still image representations some apps also supply.
+            for ext in supported {
+                guard let format = UTType(filenameExtension: ext),
+                      let bytes = item.data(forType: NSPasteboard.PasteboardType(format.identifier)), !bytes.isEmpty else { continue }
+                return .picture(bytes, name: "Pasted picture.\(ext)")
             }
+            return nil
         }
-        if let s = pb.string(forType: .string), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            var q = p; q["text"] = s
-            let r = try await saveText(q)
-            return ["ids": [r["id"] as Any], "outcome": r["outcome"] as Any]
+        if !images.isEmpty { return saveManual(images) }
+        if let text = pb.string(forType: .string) {
+            let inputs = ManualInput.pastedText(text)
+            if !inputs.isEmpty { return saveManual(inputs) }
         }
-        throw APIError(message: "The clipboard holds nothing Taste can keep.")
+        return ["problem": "Paste a link, text, a picture or a file that Taste can keep."]
     }
 
     // MARK: Changing
 
     func update(_ p: [String: Any]) throws -> [String: Any] {
         let id = try str(p, "id")
-        var relabel = false
         let r = try library.update(id) { ref in
             if let note = p["note"] as? String { ref.note = note }
             if let title = p["title"] as? String, !title.trimmingCharacters(in: .whitespaces).isEmpty { ref.title = title }
@@ -345,15 +368,17 @@ final class TasteAPI {
             if let off = p["keepOffClaude"] as? Bool {
                 ref.keepOffClaude = off
                 ref.labelState = off ? "Kept off Claude" : nil
-                relabel = !off && ref.labels.isEmpty
             }
             if let word = p["removeLabel"] as? String {
                 ref.labels.removeAll { $0.word == word }
                 if !ref.removedLabels.contains(word) { ref.removedLabels.append(word) }
             }
+            if let from = p["crewFrom"] as? String {
+                let source = from.trimmingCharacters(in: .whitespacesAndNewlines)
+                ref.crewFind = source.isEmpty ? nil : CrewFind(from: source)
+            }
             if p["clearPart"] as? Bool == true { ref.part = nil }
         }
-        if relabel { startLabels(id) }
         changed(id)
         return try get(r.id)
     }

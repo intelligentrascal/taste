@@ -144,30 +144,36 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 final class DropWebView: WKWebView {
     var onDrop: ([URL]) -> Void = { _ in }
 
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if fileURLs(sender).isEmpty { return super.draggingEntered(sender) }
-        evaluateJavaScript("window.tasteDrag && window.tasteDrag(true)")
-        return .copy
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { fileDrag(sender) }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { fileDrag(sender) }
+
+    private func fileDrag(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let accepted = sender.draggingSourceOperationMask.contains(.copy) && fileURLs(sender).contains {
+            (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }
+        showDrop(accepted)
+        return accepted ? .copy : []
     }
 
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        fileURLs(sender).isEmpty ? super.draggingUpdated(sender) : .copy
-    }
+    override func draggingExited(_ sender: NSDraggingInfo?) { showDrop(false) }
 
-    override func draggingExited(_ sender: NSDraggingInfo?) {
-        evaluateJavaScript("window.tasteDrag && window.tasteDrag(false)")
-        super.draggingExited(sender)
-    }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { fileDrag(sender) == .copy }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        let urls = fileURLs(sender)
-        if urls.isEmpty { return super.performDragOperation(sender) }
-        evaluateJavaScript("window.tasteDrag && window.tasteDrag(false)")
-        onDrop(urls)
+        defer { showDrop(false) }
+        guard fileDrag(sender) == .copy else { return false }
+        onDrop(fileURLs(sender))
         return true
     }
 
-    func fileURLs(_ sender: NSDraggingInfo) -> [URL] {
+    private var dropVisible = false
+    private func showDrop(_ visible: Bool) {
+        guard dropVisible != visible else { return }
+        dropVisible = visible
+        evaluateJavaScript("window.tasteDrag?.(\(visible))")
+    }
+
+    private func fileURLs(_ sender: NSDraggingInfo) -> [URL] {
         (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
 }
@@ -227,6 +233,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         case "/dev/eval":
             let r: Any? = try? await web.evaluateJavaScript((body["js"] as? String) ?? "")
             return .json(["result": r.flatMap { $0 is NSNull ? nil : "\($0)" } ?? ""])
+        case "/dev/clipboard":
+            let board = api.checkPasteboard ?? NSPasteboard.withUniqueName()
+            api.checkPasteboard = board
+            board.clearContents()
+            let item = NSPasteboardItem()
+            for (type, value) in (body["representations"] as? [String: String] ?? [:]) {
+                guard let bytes = Data(base64Encoded: value) else { return .json(["error": "Invalid clipboard data"], status: 400) }
+                item.setData(bytes, forType: NSPasteboard.PasteboardType(type))
+            }
+            if !item.types.isEmpty { board.writeObjects([item]) }
+            return .json(["ok": true])
         case "/dev/size":
             let w = (body["width"] as? Double) ?? 1280, h = (body["height"] as? Double) ?? 800
             window.setContentSize(NSSize(width: w, height: h))
@@ -250,26 +267,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "taste")
         config.websiteDataStore = .nonPersistent()
         web = DropWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
+        web.registerForDraggedTypes([.fileURL])
         web.navigationDelegate = self
         web.uiDelegate = self
         web.setValue(false, forKey: "drawsBackground")
         web.onDrop = { [weak self] urls in
             guard let self else { return }
-            Task { @MainActor in
-                let r = try? self.api.importPaths(urls.map { $0.path }, ["keepOffClaude": false], from: "dropped file")
-                if let data = try? JSONSerialization.data(withJSONObject: ["type": "dropped", "ids": r?["ids"] ?? []]), let s = String(data: data, encoding: .utf8) {
-                    _ = try? await self.web.evaluateJavaScript("window.tasteEvent && window.tasteEvent(\(s))")
-                }
+            let result = self.api.saveManual(urls.map { .file($0, from: "dropped file") })
+            if let bytes = try? JSONSerialization.data(withJSONObject: ["type": "dropped", "result": result]) {
+                self.js("window.tasteEvent?.(\(String(decoding: bytes, as: UTF8.self)))")
             }
         }
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Taste"
         window.titlebarAppearsTransparent = true
-        window.backgroundColor = NSColor(srgbRed: 0.906, green: 0.843, blue: 0.745, alpha: 1)
+        window.backgroundColor = NSColor(srgbRed: 1, green: 247.0 / 255, blue: 232.0 / 255, alpha: 1)
         window.minSize = NSSize(width: 550, height: 520)
         window.contentView = web
         window.center()
-        window.setFrameAutosaveName("TasteMain")
+        if !devMode { window.setFrameAutosaveName("TasteMain") }
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(nil)
         // Saved pages and HTML must never reach the network from the interface.
@@ -305,6 +321,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func js(_ s: String) { web.evaluateJavaScript(s) }
     @objc func newSave() { window.makeKeyAndOrderFront(nil); js("window.tasteMenu && window.tasteMenu('new')") }
+    @objc func paste(_ sender: Any?) {
+        guard NSApp.keyWindow === window else {
+            NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: sender)
+            return
+        }
+        web.evaluateJavaScript("window.tasteIsEditing?.()") { [weak self] editing, error in
+            guard let self, error == nil, NSApp.keyWindow === self.window else { return }
+            if editing as? Bool == true {
+                NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+            } else {
+                self.js("window.tasteMenu?.('paste')")
+            }
+        }
+    }
     @objc func find() { window.makeKeyAndOrderFront(nil); js("window.tasteMenu && window.tasteMenu('find')") }
     @objc func chooseFiles() { js("window.tasteMenu && window.tasteMenu('choose')") }
     @objc func exportLibrary() { js("window.tasteMenu && window.tasteMenu('export')") }
@@ -329,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         appMenu.addItem(item("Hide Taste", #selector(NSApplication.hide(_:)), "h"))
         appMenu.addItem(item("Quit Taste", #selector(NSApplication.terminate(_:)), "q"))
         let fileMenu = NSMenu(title: "File")
-        fileMenu.addItem(item("Save a Reference…", #selector(newSave), "n", target: self))
+        fileMenu.addItem(item("Save a Reference by Name…", #selector(newSave), "n", target: self))
         fileMenu.addItem(item("Choose Files to Save…", #selector(chooseFiles), "o", target: self))
         fileMenu.addItem(.separator())
         fileMenu.addItem(item("Export Library…", #selector(exportLibrary), "", target: self))
@@ -344,7 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         editMenu.addItem(.separator())
         editMenu.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
         editMenu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
-        editMenu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
+        editMenu.addItem(item("Paste", #selector(paste(_:)), "v", target: self))
         editMenu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
         editMenu.addItem(.separator())
         editMenu.addItem(item("Find in Library", #selector(find), "f", target: self))

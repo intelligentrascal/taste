@@ -2,7 +2,7 @@ import Foundation
 
 /// What a reference is. A kind decides how the reference is shown, never whether it can be saved.
 public enum ReferenceKind: String, Codable, CaseIterable, Sendable {
-    case website, image, video, videoLink, font, html, code, repository, skill, name, file, asset
+    case website, image, video, videoLink, font, html, code, text, repository, skill, name, file, asset
 
     public var label: String {
         switch self {
@@ -13,6 +13,7 @@ public enum ReferenceKind: String, Codable, CaseIterable, Sendable {
         case .font: return "Font"
         case .html: return "HTML page"
         case .code: return "Code"
+        case .text: return "Text"
         case .repository: return "GitHub repository"
         case .skill: return "Skill"
         case .name: return "Name only"
