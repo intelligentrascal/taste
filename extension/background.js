@@ -76,7 +76,7 @@ async function saveTab(tab, browserHint) {
   try {
     while (y < Math.min(pageHeight, MAX_HEIGHT) && screens < MAX_SCREENS) {
       const at = await run(tab.id, tasteScrollTo, [y]);
-      if (screens === 1) await run(tab.id, tasteHideFixed);
+      if (screens > 0) await run(tab.id, tasteHideFixed);
       pageHeight = Math.max(pageHeight, at.pageHeight);
       await sleep(CAPTURE_GAP_MS);
       try {

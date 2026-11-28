@@ -40,21 +40,31 @@ const state = {
 };
 
 function chrome(path, right = '') {
-  const back = state.route.length ? '<button class="btn" data-do="back" id="back">Back</button>' : mark('glyph');
-  return `<header class="chrome"><div class="path">${back}<span>${path}</span></div><div class="row">${right}</div></header>`;
+  const logo = `<button type="button" class="library-mark" data-do="home" aria-label="Go to library">${mark('glyph')}</button>`;
+  const back = state.route.length ? '<button class="btn" data-do="back" id="back">Back</button>' : '';
+  return `<header class="chrome"><div class="path">${logo}${back}<span>${path}</span></div><div class="row">${right}</div></header>`;
 }
 function lead(eyebrow, title, text, art = true) {
   return `<div class="lead"><div><div class="eyebrow">${esc(eyebrow)}</div><h1 tabindex="-1">${esc(title)}</h1>${text ? `<p>${text}</p>` : ''}</div>${art ? mark() : ''}</div>`;
 }
 
-function go(page, id = state.id, extra = {}) {
-  state.route.push({ page: state.page, id: state.id, tab: state.tab, focus: document.activeElement && document.activeElement.id });
-  state.page = page; state.id = id; Object.assign(state, extra);
+function go(page, { replace = false } = {}) {
+  if (!replace) state.route.push({ page: state.page, id: state.id, tab: state.tab, focus: document.activeElement?.id });
+  state.page = page;
   return render({ focusLead: true });
+}
+function home() {
+  state.route = [];
+  state.page = 'library';
+  state.id = '';
+  return render({ focusLead: true });
+}
+function startSave() {
+  if (state.page !== 'new') return go('new');
 }
 async function back() {
   const prev = state.route.pop();
-  if (!prev) return;
+  if (!prev) return state.page === 'library' ? undefined : home();
   state.page = prev.page; state.id = prev.id; state.tab = prev.tab;
   await render({});
   const el = prev.focus && document.getElementById(prev.focus);
@@ -480,10 +490,16 @@ async function doSave() {
     const r = await call('saveText', { text: e, ...opts });
     ids.push(r.id); outcome = entries.length === 1 ? r.outcome : 'new';
   }
-  state.saveDraft = ''; state.savedIds = ids; state.outcome = outcome;
   say(`${ids.length} saved.`);
-  state.route.pop();
-  go('receipt');
+  if (state.page !== 'new' || !problem.isConnected) return;
+  state.saveDraft = '';
+  return showReceipt(ids, outcome);
+}
+
+function showReceipt(ids, outcome) {
+  state.savedIds = ids;
+  state.outcome = outcome;
+  return go('receipt', { replace: state.page === 'new' });
 }
 
 // ---------- page assets ----------
@@ -732,11 +748,11 @@ app.addEventListener('click', async (e) => {
     if (t.dataset.removeLabel) { await call('update', { id: state.id, removeLabel: t.dataset.removeLabel }); say(`Removed ${t.dataset.removeLabel}.`); await render({}); return; }
     switch (t.dataset.do) {
       case 'back': return back();
-      case 'home': state.route = []; state.page = 'library'; return render({ focusLead: true });
-      case 'new': return go('new');
+      case 'home': return home();
+      case 'new': return startSave();
       case 'choose': {
         const r = await call('chooseFiles', { keepOffClaude: state.saveOff, crewFrom: state.saveCrew ? (state.saveCrewFrom || 'the crew') : '' });
-        if (r.ids.length) { state.savedIds = r.ids; state.outcome = 'files'; if (state.page === 'new') state.route.pop(); return go('receipt'); }
+        if (r.ids.length) return showReceipt(r.ids, 'files');
         return;
       }
       case 'save': return doSave();
@@ -838,8 +854,7 @@ document.addEventListener('paste', async (e) => {
   e.preventDefault();
   try {
     const r = await call('paste', { keepOffClaude: false });
-    state.savedIds = r.ids; state.outcome = r.outcome || 'files';
-    return go('receipt');
+    return showReceipt(r.ids, r.outcome || 'files');
   } catch (err) { toast(err.message); }
 });
 
@@ -849,8 +864,7 @@ document.getElementById('skip-library').addEventListener('click', (e) => { e.pre
 window.tasteEvent = async (ev) => {
   if (ev.type === 'dropped') {
     if (!ev.ids.length) return;
-    state.savedIds = ev.ids; state.outcome = 'files';
-    return go('receipt');
+    return showReceipt(ev.ids, 'files');
   }
   if (ev.type === 'changed') {
     if (state.page === 'library') { await loadList(); results(); }
@@ -865,10 +879,10 @@ window.tasteEvent = async (ev) => {
 };
 window.tasteDrag = (on) => document.body.classList.toggle('dragging', on);
 window.tasteMenu = async (what) => {
-  if (what === 'find') { if (state.page !== 'library') { state.route = []; state.page = 'library'; await render({}); } document.getElementById('q').focus(); return; }
-  if (what === 'new') return go('new');
+  if (what === 'find') { if (state.page !== 'library') await home(); document.getElementById('q').focus(); return; }
+  if (what === 'new') return startSave();
   if (what === 'settings') return go('settings');
-  if (what === 'choose') return app.querySelector('[data-do="choose"]') ? app.querySelector('[data-do="choose"]').click() : (await go('new'), document.getElementById('choose-files').click());
+  if (what === 'choose') return app.querySelector('[data-do="choose"]') ? app.querySelector('[data-do="choose"]').click() : (await startSave(), document.getElementById('choose-files').click());
   if (what === 'export') return call('export').then((r) => { if (!r.cancelled) toast(`Exported ${r.references} references`); }).catch((e) => toast(e.message));
   if (what === 'restore') return call('restore').then(async (r) => { if (!r.cancelled) { toast(`Restored ${r.references} references`); await render({}); } }).catch((e) => toast(e.message));
 };

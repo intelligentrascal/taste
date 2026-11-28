@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Clay | Build systems to grow revenue</title>
+<style>
+  body { margin: 0; color: #171727; font: 20px system-ui; }
+  section { box-sizing: border-box; min-height: 750px; padding: 80px; }
+  section:nth-child(even) { background: #edf6fd; }
+</style>
+</head>
+<body>
+<main>
+  <section><h1>Build systems to grow revenue</h1><p>Infrastructure to get any data, run agentic workflows, and launch GTM plays.</p></section>
+  <section><h2>GTM engineers build on Clay</h2><p>Find every account in your TAM in one place.</p></section>
+  <section><h2>What do you want to build?</h2><p>Find people data, find company data, find jobs data.</p></section>
+</main>
+<script>
+  // Reduced from the live Clay page: Transcend mounts its fixed host beside body and paints the dialog in a shadow root.
+  const host = document.createElement('div');
+  host.id = 'transcend-consent-manager';
+  host.style.cssText = 'position: fixed; z-index: 2147483647;';
+  host.attachShadow({ mode: 'closed' }).innerHTML = `
+    <style>
+      #consentManagerMainDialog { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); width: 560px; padding: 20px; background: #fffaf0; border-radius: 18px; box-shadow: 0 2px 10px #2224; }
+    </style>
+    <div id="consentManagerMainDialog" role="region" aria-label="cookie consent banner">
+      <h2>We use cookies</h2>
+      <p>By clicking “Accept all”, you agree to the storing of cookies on your device for functional, analytics, and advertising purposes.</p>
+      <button>Accept all</button> <button>More choices</button>
+    </div>`;
+  document.documentElement.append(host);
+</script>
+</body>
+</html>

@@ -28,10 +28,10 @@ For a check run against a disposable library, set `TASTE_HOME` to an empty folde
 
 ## The browser add-on
 
-The add-on lives in [`extension/`](extension/), and the app bundle carries a copy named "Save to Taste add-on". It talks only to Taste on this Mac (`127.0.0.1:47811`), and Taste accepts only add-on origins on that port.
+The add-on source lives in [`extension/`](extension/). In Taste, choose File › Show Browser Add-on in Finder to find the two packages. The add-on talks only to Taste on this Mac (`127.0.0.1:47811`), and Taste accepts only add-on origins on that port.
 
-- **Arc, Chrome and Brave:** open the extensions page, turn on Developer mode, choose Load unpacked, and pick the add-on folder.
-- **Firefox:** open `about:debugging`, choose This Firefox, then Load Temporary Add-on, and pick `manifest.json`. A temporary add-on lasts until Firefox quits. Keeping it installed needs a signed build.
+- **Arc, Chrome and Brave:** open the extensions page, turn on Developer mode, choose Load unpacked, and pick **Save to Taste add-on**.
+- **Firefox:** open `about:debugging`, choose This Firefox, then Load Temporary Add-on, and pick `manifest.json` in **Save to Taste add-on for Firefox**. A temporary add-on lasts until Firefox quits. Keeping it installed needs a signed build.
 
 Then press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd> (Control, not Command) on any page, or click the add-on's button. The badge reads OK when the whole page is kept, and ! when only part of it is.
 

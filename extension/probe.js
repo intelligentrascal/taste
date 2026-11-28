@@ -107,25 +107,24 @@ async function tasteScrollTo(y) {
   };
 }
 
-// Fixed bars would repeat on every screen of a stitched page, so they are hidden after the first screen.
-// Sticky elements stay: scroll-told pages keep their changing content in them.
 function tasteHideFixed() {
-  let n = 0;
-  for (const el of Array.from(document.querySelectorAll('body *'))) {
-    if (getComputedStyle(el).position !== 'fixed') continue;
-    el.dataset.tasteVisibility = el.style.visibility || '-';
-    el.style.visibility = 'hidden';
-    n++;
+  const hidden = globalThis[Symbol.for('taste.capture.fixed')] ??= new Map();
+  // Consent managers can mount beside the body. Opacity also hides their shadow content, even if it sets visibility.
+  // Sticky elements stay visible for pages that tell a story as you scroll.
+  for (const el of document.querySelectorAll(':root > :not(head, body), body *')) {
+    if (!el.style || getComputedStyle(el).position !== 'fixed') continue;
+    const style = el.style;
+    if (!hidden.has(el)) hidden.set(el, [style.getPropertyValue('opacity'), style.getPropertyPriority('opacity')]);
+    style.setProperty('opacity', '0', 'important');
   }
-  return n;
 }
 
 function tasteRestore(y) {
-  for (const el of Array.from(document.querySelectorAll('[data-taste-visibility]'))) {
-    const v = el.dataset.tasteVisibility;
-    el.style.visibility = v === '-' ? '' : v;
-    delete el.dataset.tasteVisibility;
+  const key = Symbol.for('taste.capture.fixed');
+  for (const [el, [value, priority]] of globalThis[key] ?? []) {
+    el.style.setProperty('opacity', value, priority);
   }
+  delete globalThis[key];
   window.scrollTo({ top: y, left: 0, behavior: 'instant' });
   return true;
 }

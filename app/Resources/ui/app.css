@@ -23,7 +23,9 @@ code,.mono{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wr
 #app{font-family:var(--face);max-width:1200px;margin:38px auto 26px;min-height:calc(100vh - 64px);background:var(--surface);border:1px solid var(--line);border-radius:var(--edge);box-shadow:var(--shadow);overflow:hidden}
 .chrome{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:7px clamp(16px,3vw,36px);border-bottom:1px solid var(--line);color:var(--sub)}
 .path{display:flex;gap:9px;align-items:center;min-width:0}.path span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.glyph{width:22px;height:22px;color:var(--accent);flex:none}
+.library-mark{display:grid;place-items:center;width:34px;height:34px;margin-inline-start:-6px;padding:0;flex:none;border:1px solid transparent;border-radius:var(--r);background:none}
+.library-mark:hover{border-color:var(--line);background:var(--quiet)}
+.glyph{width:22px;height:22px;color:var(--accent)}
 .content{padding:clamp(16px,3vw,36px);display:grid;gap:20px}
 .lead{min-height:114px;display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding:0 0 13px;border-bottom:1px solid var(--rule)}
 .lead>div{min-width:0}

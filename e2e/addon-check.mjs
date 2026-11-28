@@ -10,6 +10,7 @@
 // address ends in #taste-check. The saving code itself is the add-on's own, unchanged. The real key press is
 // checked by hand (docs/testing.md).
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
@@ -35,7 +36,7 @@ async function hello() {
 function addonCopy() {
   const dir = path.join(scratch, `addon-${browserName}`);
   fs.rmSync(dir, { recursive: true, force: true });
-  fs.cpSync(path.join(repo, 'extension'), dir, { recursive: true });
+  execFileSync('sh', [path.join(repo, 'scripts', 'package-addon.sh'), browserName === 'firefox' ? 'firefox' : 'chromium', dir]);
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
   manifest.host_permissions = [...manifest.host_permissions, '<all_urls>'];
   manifest.permissions = [...new Set([...manifest.permissions, 'tabs'])];

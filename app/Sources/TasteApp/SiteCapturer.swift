@@ -108,7 +108,7 @@ final class SiteCapturer {
         let deadline = Date().addingTimeInterval(90)
         while y < min(pageHeight, maxWholePageHeight) && screens < 24 && Date() < deadline {
             let at = await eval(view, "return await tasteScrollTo(\(y));") as? [String: Any]
-            if screens == 1 { _ = await eval(view, "return tasteHideFixed();") }
+            if screens > 0 { _ = await eval(view, "return tasteHideFixed();") }
             let actual = (at?["y"] as? Int) ?? y
             pageHeight = max(pageHeight, (at?["pageHeight"] as? Int) ?? 0)
             try? await Task.sleep(nanoseconds: 250_000_000)

@@ -24,13 +24,23 @@ node e2e/addon-check.mjs brave https://www.diabrowser.com/ /path/to/scratch
 node e2e/addon-check.mjs firefox https://www.diabrowser.com/ /path/to/scratch
 ```
 
-A browser grants the add-on's activeTab permission only for a real key press or click. So the check loads a copy of the add-on that also asks for every site, and that starts a save when a page whose address ends in `#taste-check` finishes loading. The saving code is the add-on's own. The check passes when Taste names the right browser, keeps a complete visible screen, and keeps a whole page that is complete or marked incomplete.
+A browser grants the add-on's activeTab permission only for a real key press or click. So the check builds the package for that browser, gives the copy access to every site, and starts a save when a page whose address ends in `#taste-check` finishes loading. The saving code is the add-on's own. The check passes when Taste names the right browser, keeps a complete visible screen, and keeps a whole page that is complete or marked incomplete.
 
 Arc cannot be driven this way, so it is checked by hand below.
 
+## Navigation, capture and package regression checks
+
+With the disposable Taste app above running in check mode, run:
+
+```sh
+node --test e2e/navigation-check.mjs e2e/capture-check.mjs e2e/addon-package-check.mjs
+```
+
+The navigation check clicks through the real Taste interface. The capture check reads painted pixels from a reduced copy of Clay’s consent layout without contacting the site. The package check loads the add-on in Chromium and reads the background entry from its running service worker.
+
 ## Checks that need a person
 
-1. **The real shortcut.** In Arc, Chrome, Brave and Firefox, install the add-on as the README says. Open a public page and press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd>. Taste should show the page within a second, with its link, then the visible screen, then the whole page. The badge should read OK.
+1. **The real shortcut.** In Arc, Chrome, Brave and Firefox, install the matching add-on package as the README says. Check that Arc shows no warning for Save to Taste. Open a public page and press <kbd>⌃</kbd><kbd>⇧</kbd><kbd>S</kbd>. Taste should show the page within a second, with its link, then the visible screen, then the whole page. The badge should read OK.
 2. **Live cards with Reduce Motion.** Turn on Reduce Motion in System Settings, Accessibility, Display. Moving cards should hold a still with a play control, and pressing it should play only that card.
 3. **Live craft labels.** With labels on and a daily limit set, save a public page. Within a minute, craft words from the vocabulary should appear on it. This spends requests from the Claude plan on this Mac.
 4. **A share read on another computer.** Prepare a share of one reference with one copy. Hand only the prepared folder to a reader on another computer. The reader should identify the reference, the part to study and the note without opening Taste. The picture's SHA-256 should match the one in `share.txt`.
