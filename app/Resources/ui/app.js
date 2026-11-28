@@ -204,17 +204,18 @@ function syncSaveResult() {
   const box = document.getElementById('save-result'), r = state.saveResult;
   if (!box || !r) return;
   const count = r.saved.length + r.duplicates.length;
-  const one = count === 1 && !r.failed.length ? (r.saved[0] || r.duplicates[0]) : null;
+  const one = count === 1 && !r.failed.length && !r.unsupported.length ? (r.saved[0] || r.duplicates[0]) : null;
   const visible = new Set(state.list.items.map(i => i.id));
   const hidden = new Set([...r.saved, ...r.duplicates].filter(i => !visible.has(i.id)).map(i => i.id)).size;
   const lines = one ? [`${r.saved.length ? 'Saved' : 'Already in Taste'}: ${one.title}`] : [
     r.saved.length ? `${r.saved.length} ${r.saved.length === 1 ? 'reference' : 'references'} saved.` : '',
     r.duplicates.length ? `${r.duplicates.length} already in Taste.` : '',
     r.failed.length ? `Could not save ${r.failed.length}: ${r.failed.join(', ')}.` : '',
+    r.unsupported.length ? `Taste keeps files, not folders or special items: ${r.unsupported.join(', ')}.` : '',
   ];
   if (hidden) lines.push(one ? 'Not in the current view.' : `${hidden} not in the current view.`);
   const text = lines.filter(Boolean).join(' ');
-  const html = `<p class="${r.failed.length ? 'problem' : 'okay'}">${esc(text)}</p><div class="row">${one ? `<button class="linkbtn" id="open-saved" data-open="${esc(one.id)}">Open reference</button>` : ''}${r.retryToken ? '<button class="linkbtn" id="retry-save" data-do="retry-save">Retry failed items</button>' : ''}</div>`;
+  const html = `<p class="${r.failed.length || r.unsupported.length ? 'problem' : 'okay'}">${esc(text)}</p><div class="row">${one ? `<button class="linkbtn" id="open-saved" data-open="${esc(one.id)}">Open reference</button>` : ''}${r.retryToken ? '<button class="linkbtn" id="retry-save" data-do="retry-save">Retry failed items</button>' : ''}</div>`;
   if (box.dataset.rendered !== html) { box.innerHTML = html; box.dataset.rendered = html; }
   box.hidden = false;
   return text;
@@ -530,7 +531,7 @@ function saveName() {
 async function receiveSave(r, previous = null) {
   if (r.cancelled) return;
   if (r.problem) { toast(r.problem); return; }
-  state.saveResult = previous ? { ...r, saved: [...previous.saved, ...r.saved], duplicates: [...previous.duplicates, ...r.duplicates] } : r;
+  state.saveResult = previous ? { ...r, saved: [...previous.saved, ...r.saved], duplicates: [...previous.duplicates, ...r.duplicates], unsupported: [...previous.unsupported, ...r.unsupported] } : r;
   if (state.page !== 'library') await home();
   else { await loadList(); syncLibrary(); }
   say(syncSaveResult() || '');
@@ -897,12 +898,6 @@ function isEditable(element) {
   return element?.isContentEditable || element?.matches?.('textarea, input:not([type=checkbox],[type=radio],[type=button],[type=file])');
 }
 window.tasteIsEditing = () => Boolean(isEditable(document.activeElement));
-
-document.addEventListener('paste', (e) => {
-  if (isEditable(e.target) || !inWindow) return;
-  e.preventDefault();
-  manualAction('paste');
-});
 
 document.getElementById('skip-library').addEventListener('click', (e) => { e.preventDefault(); const q = document.getElementById('q'); if (q) q.focus(); });
 

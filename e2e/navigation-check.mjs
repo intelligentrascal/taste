@@ -15,8 +15,8 @@ async function fromLibrary(run) {
   const page = await browser.newPage();
   try {
     await page.goto(`${taste}/ui/index.html`);
-    await page.waitForSelector('#save-entry');
-    await page.click('#save-entry');
+    await page.waitForSelector('#manual-paste');
+    await menuSave(page);
     await page.waitForSelector('#save-input');
     await run(page);
   } finally { await page.close(); }
@@ -29,7 +29,8 @@ const cancel = (page) => page.click('::-p-aria(Cancel[role="button"])');
 test('Cancel leaves Save after the menu command is used again', () => fromLibrary(async (page) => {
   await menuSave(page);
   await cancel(page);
-  assert.ok(await page.waitForSelector('#q', { timeout: 2000 }), 'Library search is visible again');
+  assert.ok(await page.waitForSelector('#manual-paste', { timeout: 2000 }), 'The Library save controls are visible again');
+  assert.equal(await page.$('#save-name'), null);
 }));
 
 // Captain's report: the top-left logo opens Library, rather than stepping back through save history.
@@ -37,17 +38,21 @@ test('The logo opens Library from Save', () => fromLibrary(async (page) => {
   const logo = await page.$('header ::-p-aria(Go to library[role="button"])');
   assert.ok(logo, 'The top-left mark is an accessible control');
   await logo.click();
-  await page.waitForSelector('#q', { timeout: 2000 });
-  assert.equal(await page.$eval('h1', (h) => h.textContent), 'Library');
+  await page.waitForSelector('#manual-paste', { timeout: 2000 });
+  assert.equal(await page.$('#save-name'), null);
+  assert.match(await page.$eval('h1', h => h.textContent), /^(Library|Save your first reference)$/);
 }));
 
 // Captain's report: leaving the result of a save should not reopen the completed form.
-test('Back from a save receipt returns to the originating view', () => fromLibrary(async (page) => {
+test('Back from an opened save result returns to Library, not the completed form', () => fromLibrary(async (page) => {
   await page.type('#save-input', 'CleanShot X');
-  await page.click('#save-off');
-  await page.click('#save-button');
-  await page.waitForSelector('#to-library', { timeout: 2000 });
+  await page.click('#save-name button[type=submit]');
+  await page.waitForSelector('#open-saved', { timeout: 2000 });
+  await page.click('#open-saved');
+  await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'CleanShot X');
   await page.click('#back');
   await page.waitForSelector('#q', { timeout: 2000 });
+  assert.equal(await page.$('#save-name'), null);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'open-saved');
   assert.ok(await page.waitForSelector('::-p-aria(CleanShot X[role="button"])'), 'The reference is kept');
 }));

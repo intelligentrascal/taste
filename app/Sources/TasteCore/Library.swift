@@ -277,6 +277,11 @@ public final class Library: @unchecked Sendable {
         return try create(ref)
     }
 
+    public func pastedText(_ ref: Reference) -> String? {
+        guard ref.kind == .text, let file = ref.original?.file, let url = try? fileURL(ref.id, file) else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
     /// Adds a capture file to a reference without touching its other captures.
     @discardableResult
     public func addCapture(to id: String, kind: CaptureKind, data: Data?, ext: String, via: String, session: String,

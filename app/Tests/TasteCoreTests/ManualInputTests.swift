@@ -29,4 +29,15 @@ import Testing
         #expect(original.contentType == "text/plain")
         #expect(try Data(contentsOf: lib.fileURL(ref.id, original.file)) == Data(raw.utf8))
     }
+
+    // The approved preview finds a reference by words in its pasted original, not just its title.
+    @Test func searchFindsWordsInPastedText() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let lib = Library(root: root)
+        let ref = try lib.importPastedText("button:focus-visible {\n  outline: 2px solid currentColor;\n}")
+        let result = Search.run("currentColor", in: lib.all(), pastedText: lib.pastedText)
+        #expect(result.hits.map(\.id) == [ref.id])
+        #expect(result.hits.first?.reasons == ["“currentcolor” in the pasted text"])
+    }
 }

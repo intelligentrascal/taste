@@ -144,8 +144,12 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 final class DropWebView: WKWebView {
     var onDrop: ([URL]) -> Void = { _ in }
 
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { fileDrag(sender) }
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { fileDrag(sender) }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        fileURLs(sender).isEmpty ? super.draggingEntered(sender) : fileDrag(sender)
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        fileURLs(sender).isEmpty ? super.draggingUpdated(sender) : fileDrag(sender)
+    }
 
     private func fileDrag(_ sender: NSDraggingInfo) -> NSDragOperation {
         let accepted = sender.draggingSourceOperationMask.contains(.copy) && fileURLs(sender).contains {
@@ -155,12 +159,18 @@ final class DropWebView: WKWebView {
         return accepted ? .copy : []
     }
 
-    override func draggingExited(_ sender: NSDraggingInfo?) { showDrop(false) }
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        showDrop(false)
+        super.draggingExited(sender)
+    }
 
-    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { fileDrag(sender) == .copy }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        fileURLs(sender).isEmpty ? super.prepareForDragOperation(sender) : fileDrag(sender) == .copy
+    }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         defer { showDrop(false) }
+        if fileURLs(sender).isEmpty { return super.performDragOperation(sender) }
         guard fileDrag(sender) == .copy else { return false }
         onDrop(fileURLs(sender))
         return true
@@ -321,15 +331,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func js(_ s: String) { web.evaluateJavaScript(s) }
     @objc func newSave() { window.makeKeyAndOrderFront(nil); js("window.tasteMenu && window.tasteMenu('new')") }
-    @objc func paste(_ sender: Any?) {
-        guard NSApp.keyWindow === window else {
-            NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: sender)
+    @objc func pasteReference(_ sender: Any?) {
+        guard let key = NSApp.keyWindow else { return }
+        guard key === window else {
+            key.firstResponder?.tryToPerform(#selector(NSText.paste(_:)), with: sender)
             return
         }
         web.evaluateJavaScript("window.tasteIsEditing?.()") { [weak self] editing, error in
             guard let self, error == nil, NSApp.keyWindow === self.window else { return }
             if editing as? Bool == true {
-                NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+                let responder = self.window.firstResponder as? NSView
+                if let responder, responder.isDescendant(of: self.web) {
+                    responder.tryToPerform(#selector(NSText.paste(_:)), with: nil)
+                } else {
+                    self.web.tryToPerform(#selector(NSText.paste(_:)), with: nil)
+                }
             } else {
                 self.js("window.tasteMenu?.('paste')")
             }
@@ -374,7 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         editMenu.addItem(.separator())
         editMenu.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
         editMenu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
-        editMenu.addItem(item("Paste", #selector(paste(_:)), "v", target: self))
+        editMenu.addItem(item("Paste", #selector(pasteReference(_:)), "v", target: self))
         editMenu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
         editMenu.addItem(.separator())
         editMenu.addItem(item("Find in Library", #selector(find), "f", target: self))

@@ -146,7 +146,7 @@ final class TasteAPI {
         let filter = LibraryFilter(kinds: Set(((f["kind"] as? [String]) ?? []).compactMap(ReferenceKind.init(rawValue:))),
                                    traits: Set(((f["trait"] as? [String]) ?? []).compactMap(FilterTrait.init(rawValue:))),
                                    labels: Set((f["label"] as? [String]) ?? []))
-        let result = Search.run((p["query"] as? String) ?? "", in: all, filter: filter)
+        let result = Search.run((p["query"] as? String) ?? "", in: all, filter: filter, pastedText: library.pastedText)
         let byId = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
         let items: [[String: Any]] = result.hits.compactMap { hit in
             guard let r = byId[hit.id] else { return nil }
@@ -285,7 +285,7 @@ final class TasteAPI {
 
     func saveManual(_ inputs: [ManualInput]) -> [String: Any] {
         var saved: [[String: String]] = [], duplicates: [[String: String]] = []
-        var failed: [ManualInput] = []
+        var failed: [ManualInput] = [], unsupported: [String] = []
         for input in inputs {
             do {
                 let ref: Reference
@@ -302,8 +302,9 @@ final class TasteAPI {
                 case .text(let text): ref = try library.importPastedText(text)
                 case .picture(let bytes, let name): ref = try library.importData(bytes, name: name, savedFrom: "pasted picture")
                 case .file(let url, let source):
-                    guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                        throw APIError(message: "Choose a file, not a folder.")
+                    if try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile != true {
+                        unsupported.append(input.displayName)
+                        continue
                     }
                     ref = try library.importFile(url, savedFrom: source)
                     if ref.kind == .font { describeFont(ref) }
@@ -315,7 +316,7 @@ final class TasteAPI {
         }
         let token = failed.isEmpty ? "" : UUID().uuidString
         pendingManualSave = failed.isEmpty ? nil : (token, failed)
-        return ["saved": saved, "duplicates": duplicates, "failed": failed.map(\.displayName), "retryToken": token]
+        return ["saved": saved, "duplicates": duplicates, "failed": failed.map(\.displayName), "unsupported": unsupported, "retryToken": token]
     }
 
     func describeFont(_ r: Reference) {
@@ -339,13 +340,16 @@ final class TasteAPI {
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             return saveManual(urls.map { .file($0, from: "pasted file") })
         }
+        let timestamp = DateFormatter()
+        timestamp.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        let pictureName = "Pasted picture \(timestamp.string(from: Date()))"
         let supported = ["gif", "svg", "webp", "avif", "heic", "png", "jpeg", "jpg", "bmp", "tiff"]
-        let images: [ManualInput] = (pb.pasteboardItems ?? []).compactMap { item in
+        let images: [ManualInput] = (pb.pasteboardItems ?? []).enumerated().compactMap { index, item in
             // Prefer source formats, especially GIF, over the still image representations some apps also supply.
             for ext in supported {
                 guard let format = UTType(filenameExtension: ext),
                       let bytes = item.data(forType: NSPasteboard.PasteboardType(format.identifier)), !bytes.isEmpty else { continue }
-                return .picture(bytes, name: "Pasted picture.\(ext)")
+                return .picture(bytes, name: "\(pictureName)\(index == 0 ? "" : " \(index + 1)").\(ext)")
             }
             return nil
         }

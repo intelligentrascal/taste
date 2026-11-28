@@ -53,7 +53,7 @@ public enum Search {
         return f
     }
 
-    public static func run(_ query: String, in refs: [Reference], filter: LibraryFilter = LibraryFilter()) -> SearchResult {
+    public static func run(_ query: String, in refs: [Reference], filter: LibraryFilter = LibraryFilter(), pastedText: (Reference) -> String? = { _ in nil }) -> SearchResult {
         let pool = filter.apply(refs)
         let words = Array(NSOrderedSet(array: tokens(query))) as? [String] ?? []
         guard !words.isEmpty else {
@@ -61,7 +61,9 @@ public enum Search {
         }
         var hits: [SearchHit] = []
         for r in pool {
-            let fs = fields(r).map { ($0, Set(tokens($0.text).map(stem))) }
+            var source = fields(r)
+            if let text = pastedText(r) { source.append(Field(name: "the pasted text", weight: 3, text: text)) }
+            let fs = source.map { ($0, Set(tokens($0.text).map(stem))) }
             var score = 0.0, matched = 0, reasons: [String: [String]] = [:], order: [String] = []
             for word in words {
                 let w = stem(word)
