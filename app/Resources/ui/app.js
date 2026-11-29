@@ -208,7 +208,8 @@ function emptyLibrary() {
 
 function syncSaveResult() {
   const box = document.getElementById('save-result'), r = state.saveResult;
-  if (!box || !r) return;
+  if (!box) return;
+  if (!r) { box.hidden = true; return; }
   const count = r.saved.length + r.duplicates.length;
   const one = count === 1 && !r.failed.length && !r.unsupported.length ? (r.saved[0] || r.duplicates[0]) : null;
   const visible = new Set(state.list.items.map(i => i.id));
@@ -833,9 +834,21 @@ app.addEventListener('click', async (e) => {
       }
       case 'clear-mark': await call('update', { id: state.id, clearPart: true }); return back();
       case 'moment': await call('update', { id: state.id, moment: document.getElementById('moment').value.trim() }); return render({});
-      case 'delete':
+      case 'delete': {
         if (!confirm(`Remove ${state.ref.title} and its files from Taste?`)) return;
-        await call('delete', { id: state.id }); state.picked.delete(state.id); state.route = []; state.page = 'library'; return render({ focusLead: true });
+        const id = state.id;
+        await call('delete', { id });
+        state.picked.delete(id);
+        const result = state.saveResult;
+        if (result) {
+          result.saved = result.saved.filter(item => item.id !== id);
+          result.duplicates = result.duplicates.filter(item => item.id !== id);
+          if (!result.saved.length && !result.duplicates.length && !result.failed.length && !result.unsupported.length) state.saveResult = null;
+        }
+        if (state.page !== 'library') return home();
+        await loadList();
+        return syncLibrary();
+      }
       case 'prepare': state.prepared = await call('sharePrepare', { request: shareRequest() }); return go('prepared');
       case 'copy-text': await call('copyText', { text: state.prepared.text }); toast('Text copied'); return;
       case 'reveal-share': return call('reveal', { path: state.prepared.textFile });
