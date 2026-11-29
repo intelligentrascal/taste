@@ -845,9 +845,9 @@ app.addEventListener('click', async (e) => {
           result.duplicates = result.duplicates.filter(item => item.id !== id);
           if (!result.saved.length && !result.duplicates.length && !result.failed.length && !result.unsupported.length) state.saveResult = null;
         }
-        if (state.page !== 'library') return home();
-        await loadList();
-        return syncLibrary();
+        state.route = [];
+        state.page = 'library';
+        return render({ focusLead: true });
       }
       case 'prepare': state.prepared = await call('sharePrepare', { request: shareRequest() }); return go('prepared');
       case 'copy-text': await call('copyText', { text: state.prepared.text }); toast('Text copied'); return;

@@ -57,8 +57,8 @@ test('Back from an opened save result returns to Library, not the completed form
   assert.ok(await page.waitForSelector('::-p-aria(CleanShot X[role="button"])'), 'The reference is kept');
 }));
 
-// The approved inline result must not offer to open a reference after Remove from Taste.
-test('Removing the only entry in a save result clears the result', () => fromLibrary(async (page) => {
+// The approved inline result drops removed items without changing where removal returns the user.
+test('Removing the only entry clears the save result and focuses the Library heading', () => fromLibrary(async (page) => {
   await page.type('#save-input', 'CleanShot X scrolling capture');
   await page.click('#save-name button[type=submit]');
   await page.waitForSelector('#open-saved');
@@ -69,4 +69,5 @@ test('Removing the only entry in a save result clears the result', () => fromLib
   await page.waitForSelector('#manual-paste');
   assert.equal(await page.$('#open-saved'), null);
   assert.equal(await page.$eval('#save-result', el => el.hidden), true);
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save your first reference');
 }));
