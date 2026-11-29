@@ -18,6 +18,12 @@ _Avoid_: Inspiration item, pin.
 
 **Vocabulary**: The [shared set of craft words](docs/craft-vocabulary.md), with plain meanings, observable cues, sources, and effects.
 
+**Guide**: The part of Taste where a person can learn a **Craft word** through its meaning and a visual or audible example.
+
+**Area**: A group of related words in the **Vocabulary**, such as Type or Motion.
+
+**Lens**: A way to look at a design choice: Form asks what directs attention, Time asks what changes and when, and Agency asks what a person can do and what happens next. An **Area** can bring all three lenses together.
+
 **Label**: A removable **Craft word** Taste adds to a **Reference**. It does not establish a **Preference**.
 
 **Hand-off**: The **References** the captain deliberately shares for one task, with short text and copies of only the chosen items. The task sees nothing else in the library.

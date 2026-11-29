@@ -8,6 +8,7 @@
 - **Capture verdicts:** a page is complete only when the capture reached its bottom, and a page past 16,000 px says where it ended.
 - **Sharing:** only the chosen reference is shared, copies need permission and match the original, and notes stay out unless included.
 - **Labels:** only craft-vocabulary words survive, removed words stay out, and a reference kept off Claude is never sent.
+- **Vocabulary:** all 136 words across 15 areas have a meaning, cue, source, effect and distinct example ID; related words resolve, and the labeller reads every word under its area.
 - **Backup:** a restore gives back the same original, and a damaged export restores nothing.
 - **Filter pills:** two kinds show both kinds, a craft label or detail narrows them, and only pills some reference carries are offered.
 - **Live cards:** a saved clip plays in its card, a moving GIF or SVG is told from a still picture, a website with no recording shows its still and does not claim to move, and code shows its opening lines. The test files are in `app/Tests/Fixtures`.
