@@ -290,6 +290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Taste"
+        // The Library has a light-only surface, including behind the native title.
+        window.appearance = NSAppearance(named: .aqua)
         window.titlebarAppearsTransparent = true
         window.backgroundColor = NSColor(srgbRed: 1, green: 247.0 / 255, blue: 232.0 / 255, alpha: 1)
         window.minSize = NSSize(width: 550, height: 520)
