@@ -69,5 +69,5 @@ test('Removing the only entry clears the save result and focuses the Library hea
   await page.waitForSelector('#manual-paste');
   assert.equal(await page.$('#open-saved'), null);
   assert.equal(await page.$eval('#save-result', el => el.hidden), true);
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Save your first reference');
+  assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('main h1')), true);
 }));
