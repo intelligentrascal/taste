@@ -87,11 +87,17 @@ async function back() {
 }
 
 // ---------- library ----------
-let listRequest = 0;
-async function loadList() {
-  const request = ++listRequest, f = state.filter;
-  const list = await call('list', { query: state.query, filter: { kind: [...f.kind], trait: [...f.trait], label: [...f.label] } });
-  if (request === listRequest) state.list = list;
+let latestList;
+function loadList() {
+  const f = state.filter;
+  const pending = call('list', { query: state.query, filter: { kind: [...f.kind], trait: [...f.trait], label: [...f.label] } });
+  const settled = pending.then(list => {
+    // Capture updates can overtake a save's list request. Wait for the winning refresh before drawing feedback.
+    if (settled === latestList) state.list = list;
+    else return latestList;
+  });
+  latestList = settled;
+  return settled;
 }
 
 const PLAY_MARK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="play" d="M5 3.5v9l7.5-4.5z"/><path class="pause" d="M4.5 3.5h2.5v9H4.5zM9 3.5h2.5v9H9z"/></svg>';
@@ -206,7 +212,9 @@ function syncSaveResult() {
   const count = r.saved.length + r.duplicates.length;
   const one = count === 1 && !r.failed.length && !r.unsupported.length ? (r.saved[0] || r.duplicates[0]) : null;
   const visible = new Set(state.list.items.map(i => i.id));
-  const hidden = new Set([...r.saved, ...r.duplicates].filter(i => !visible.has(i.id)).map(i => i.id)).size;
+  const hidden = state.query.trim() || filterCount()
+    ? new Set([...r.saved, ...r.duplicates].filter(i => !visible.has(i.id)).map(i => i.id)).size
+    : 0;
   const lines = one ? [`${r.saved.length ? 'Saved' : 'Already in Taste'}: ${one.title}`] : [
     r.saved.length ? `${r.saved.length} ${r.saved.length === 1 ? 'reference' : 'references'} saved.` : '',
     r.duplicates.length ? `${r.duplicates.length} already in Taste.` : '',
