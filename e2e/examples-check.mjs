@@ -184,8 +184,8 @@ test('the twelve sound examples sound only on Play, and no other example makes a
     'game-feel', 'reward-schedule', 'pacing', 'delight'];
   assert.deepEqual(with_('snd').sort(), [...sounding].sort());
   for (const id of with_('p')) {
-    await show(id);
     const before = await page.evaluate(() => window.soundStarts);
+    await show(id);
     await wait(200);
     assert.equal(await page.evaluate(() => window.soundStarts), before, `${id}: no sound before Play`);
     await press('[data-ex-play]');
