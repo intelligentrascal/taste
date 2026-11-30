@@ -1,0 +1,267 @@
+// Checks the Guide's drawn examples on the real Taste page, under its own content rules and styles.
+// Intent: part 3 of the approved Guide plan - one drawn example per craft word in a 360 by 200 box,
+// with versions, sliders, Play, synthesized sounds on a press only, two draggable examples, Reduce Motion
+// cutting to the end with a line that says so, and the bundled Great Wave.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { after, before, test } from 'node:test';
+import puppeteer from 'puppeteer-core';
+
+const taste = process.env.TASTE_CHECK_URL || 'http://127.0.0.1:47811';
+const vocabulary = new URL('../docs/craft-vocabulary.md', import.meta.url);
+const ids = fs.readFileSync(vocabulary, 'utf8').split('\n')
+  .map((l) => l.split('|').map((c) => c.trim()))
+  .filter((c) => c.length > 9 && c[1] !== 'Word' && !c[1].startsWith('---'))
+  .map((c) => c[8]);
+
+let browser, page, data;
+before(async () => {
+  browser = await puppeteer.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
+  page = await browser.newPage();
+  await page.setViewport({ width: 900, height: 700, deviceScaleFactor: 1 });
+  // Counts every sound the page schedules, so a check can tell a press from arrival.
+  await page.evaluateOnNewDocument(() => {
+    window.soundStarts = 0;
+    for (const C of [OscillatorNode, AudioBufferSourceNode]) {
+      const start = C.prototype.start;
+      C.prototype.start = function (...a) { window.soundStarts++; return start.apply(this, a); };
+    }
+  });
+  await page.goto(`${taste}/ui/index.html`);
+  await page.evaluate(() => new Promise((ok, fail) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = 'guide/examples.css';
+    document.head.append(link);
+    const s = document.createElement('script');
+    s.src = 'guide/examples.js';
+    s.onload = ok;
+    s.onerror = fail;
+    document.head.append(s);
+  }));
+  data = await page.evaluate(async () => {
+    document.getElementById('app').hidden = true;
+    const stage = document.createElement('div');
+    stage.id = 'stage';
+    stage.style.cssText = 'width:360px;padding:0;margin:0';
+    document.body.prepend(stage);
+    window.stop = TasteExamples.mount(stage);
+    return TasteExamples.load();
+  });
+});
+after(() => browser?.close());
+
+// Shows one example as a word page would, at 360 px wide so one drawn unit is one pixel.
+async function show(id) {
+  await page.evaluate((i) => {
+    document.getElementById('stage').innerHTML = TasteExamples.figure(i);
+    TasteExamples.fit(document.getElementById('stage'));
+  }, id);
+  return page.$('#stage [data-ex]');
+}
+const shot = async (host) => Buffer.from(await host.screenshot());
+const press = (sel) => page.click(`#stage ${sel}`);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// Reads a photograph's pixels in the page (Node has no PNG reader here).
+const pixels = (png) => `(async () => {
+  const bytes = Uint8Array.from(atob('${png.toString('base64')}'), (ch) => ch.charCodeAt(0));
+  const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+  const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d');
+  g.drawImage(bmp, 0, 0);
+  return g.getImageData(0, 0, bmp.width, bmp.height).data;
+})()`;
+// A pixel counts when its red, green and blue together move by more than 40 of 765, so antialiasing noise
+// between two identical frames (at most 1) never counts.
+const far = 'const far = (p, i, r, g, b) => Math.abs(p[i] - r) + Math.abs(p[i + 1] - g) + Math.abs(p[i + 2] - b) > 40;';
+// Pixels that differ clearly from the example's panel color (#fffaf0).
+const inked = (png) => page.evaluate(`(async () => { ${far} const p = await ${pixels(png)}; let n = 0;
+  for (let i = 0; i < p.length; i += 4) if (far(p, i, 255, 250, 240)) n++; return n; })()`);
+// Whether two photographs differ by more than 20 clearly changed pixels.
+const differ = (x, y) => page.evaluate(`(async () => { ${far} const p = await ${pixels(x)}, q = await ${pixels(y)}; let n = 0;
+  for (let i = 0; i < p.length; i += 4) if (far(p, i, q[i], q[i + 1], q[i + 2])) n++; return n > 20; })()`);
+const with_ = (k) => ids.filter((id) => data[id][k]);
+// What one state of an example shows: its picture at rest and, for a Play example, what pressing Play starts -
+// each animation's keyframes and timing, and how many notes it schedules. Versions and sliders of motion and
+// sound examples often look the same at rest and differ only in what Play does.
+async function state(id, setup) {
+  const host = await show(id);
+  await setup();
+  const rest = await shot(host);
+  let trigger = data[id].p ? await page.$('#stage [data-ex-play]') : null;
+  // Examples without Play answer a press on a control drawn inside them.
+  if (!trigger) trigger = await page.evaluateHandle(() => [...document.querySelector('#stage [data-ex]').shadowRoot.querySelectorAll('[data-t],[data-on]')].find((el) => el.getClientRects().length) || null);
+  if (!trigger.asElement()) {
+    // A drawn button with no action of its own shows only how it looks while pointed at and held down.
+    const button = await page.evaluateHandle(() => [...document.querySelector('#stage [data-ex]').shadowRoot.querySelectorAll('button')].find((el) => el.getClientRects().length) || null);
+    if (!button.asElement()) return [rest];
+    const b = await button.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await wait(250);
+    const held = await shot(host);
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    return [rest, '', 0, held];
+  }
+  const notes = await page.evaluate(() => window.soundStarts);
+  await trigger.click();
+  const played = await page.evaluate(() => JSON.stringify(document.querySelector('#stage [data-ex]').shadowRoot.querySelector('.d')
+    .getAnimations({ subtree: true }).map((an) => [an.animationName || an.transitionProperty, an.effect.getTiming(), an.effect.getKeyframes()])));
+  // With nothing running, the press has already settled, so its result can be photographed.
+  return [rest, played, (await page.evaluate(() => window.soundStarts)) - notes, played === '[]' ? await shot(host) : null];
+}
+async function same(x, y) {
+  if (x.length !== y.length || x[1] !== y[1] || x[2] !== y[2] || await differ(x[0], y[0])) return false;
+  return !x[3] || !y[3] || !(await differ(x[3], y[3]));
+}
+const slide = (to) => page.$eval('#stage [data-ex-v]', (r, v) => { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }, String(to));
+
+test('every craft word draws its example in every version, inside a 360 by 200 box', async () => {
+  for (const id of ids) {
+    const host = await show(id);
+    const box = await host.boundingBox();
+    assert.equal(Math.round(box.width), 360, id);
+    assert.equal(Math.round(box.height), 200, id);
+    const versions = data[id].o ? data[id].o.length : 1;
+    for (let v = 0; v < versions; v++) {
+      if (data[id].o) await press(`[data-ex-o="${v}"]`);
+      assert.ok(await inked(await shot(host)) > 400, `${id} version ${v} draws something`);
+    }
+  }
+});
+
+test('each version button changes the example and is marked pressed', async () => {
+  for (const id of with_('o')) {
+    const seen = [];
+    for (let v = 0; v < data[id].o.length; v++) {
+      seen.push(await state(id, () => press(`[data-ex-o="${v}"]`)));
+      assert.equal(await page.$eval(`#stage [data-ex-o="${v}"]`, (b) => b.getAttribute('aria-pressed')), 'true', id);
+    }
+    for (let v = 1; v < seen.length; v++) assert.ok(!(await same(seen[v], seen[v - 1])), `${id}: version ${v} differs from version ${v - 1}`);
+  }
+});
+
+test('each slider changes the example and its live value', async () => {
+  for (const id of with_('v')) {
+    const [, min, max, step, start] = data[id].v;
+    const start_ = await state(id, async () => {}), value = await page.$eval('#stage output', (o) => o.textContent);
+    // A hue slider comes back round to its start at the far end, so the middle of the range is tried as well.
+    const ends = [max, min, min + Math.round((max - min) / 2 / step) * step].filter((x) => x !== start);
+    let follows = false;
+    for (const end of ends) {
+      follows ||= !(await same(start_, await state(id, () => slide(end))));
+      assert.notEqual(await page.$eval('#stage output', (o) => o.textContent), value, `${id}: the value follows the slider to ${end}`);
+    }
+    assert.ok(follows, `${id}: the example follows the slider`);
+  }
+});
+
+test('the contrast slider reads the WCAG ratio of its text against the panel', async () => {
+  await show('value-contrast');
+  // Worked by hand from the WCAG luminance formula: text at 20 % lightness on the light panel is about 12.1 : 1.
+  assert.equal(await page.$eval('#stage output', (o) => o.textContent), '12.1 : 1, passes 4.5 : 1');
+  await page.$eval('#stage [data-ex-v]', (r) => { r.value = '92'; r.dispatchEvent(new Event('input', { bubbles: true })); });
+  assert.equal(await page.$eval('#stage output', (o) => o.textContent), '1.1 : 1, fails 4.5 : 1');
+});
+
+test('Play examples stay still until pressed, then move or sound', async () => {
+  for (const id of with_('p')) {
+    const host = await show(id);
+    const still = await shot(host);
+    await wait(250);
+    assert.ok(!(await differ(await shot(host), still)), `${id}: nothing moves before Play`);
+    const notes = await page.evaluate(() => window.soundStarts);
+    await press('[data-ex-play]');
+    let changed = (await page.evaluate(() => window.soundStarts)) > notes;
+    // A replayed example can end where it began, so it is watched while it plays.
+    for (const ms of [120, 300, 600, 1000]) { if (changed) break; await wait(ms); changed = await differ(await shot(host), still); }
+    assert.ok(changed, `${id}: Play moves the drawing or sounds`);
+  }
+});
+
+test('the twelve sound examples sound only on Play, and no other example makes a sound', async () => {
+  const sounding = ['diegetic-sound', 'sound-bridge', 'attack-and-decay', 'earcon', 'pitch', 'timbre', 'silence', 'ambience',
+    'game-feel', 'reward-schedule', 'pacing', 'delight'];
+  assert.deepEqual(with_('snd').sort(), [...sounding].sort());
+  for (const id of with_('p')) {
+    await show(id);
+    const before = await page.evaluate(() => window.soundStarts);
+    await wait(200);
+    assert.equal(await page.evaluate(() => window.soundStarts), before, `${id}: no sound before Play`);
+    await press('[data-ex-play]');
+    const notes = (await page.evaluate(() => window.soundStarts)) - before;
+    if (sounding.includes(id)) assert.ok(notes > 0, `${id}: Play schedules its sound`);
+    else assert.equal(notes, 0, `${id}: Play is silent`);
+  }
+});
+
+test('Affordance and Direct manipulation follow the pointer and the arrow keys, within their bounds', async () => {
+  for (const id of ['affordance', 'direct-manipulation']) {
+    await show(id);
+    const handle = await page.evaluateHandle(() => document.querySelector('#stage [data-ex]').shadowRoot.querySelector('.dg'));
+    const offset = () => page.evaluate(() => {
+      const d = document.querySelector('#stage [data-ex]').shadowRoot.querySelector('.d');
+      return [parseFloat(d.style.getPropertyValue('--dx')) || 0, parseFloat(d.style.getPropertyValue('--dy')) || 0];
+    });
+    const bounds = await handle.evaluate((h) => h.dataset.b.split(',').map(Number));
+    const b = await handle.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2 + 30, b.y + b.height / 2, { steps: 4 });
+    await page.mouse.up();
+    // The drawing sits inside a 1 px border, so it is drawn at 358/360 and 30 px of pointer is just over 30 units.
+    assert.equal(Math.round((await offset())[0]), 30, `${id}: a 30 px drag at full size moves it 30 units`);
+    const c = await handle.boundingBox();
+    await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(c.x + c.width / 2 + 900, c.y + c.height / 2, { steps: 4 });
+    await page.mouse.up();
+    assert.equal((await offset())[0], bounds[1], `${id}: it stops at its edge`);
+    await handle.evaluate((h) => h.focus());
+    await page.keyboard.press('ArrowLeft');
+    assert.equal((await offset())[0], bounds[1] - 12, `${id}: the left arrow moves it back`);
+  }
+});
+
+test('with Reduce Motion on, Play lands on the end at once and a line says so', async () => {
+  const line = 'Reduce motion is on, so this example jumps to its end.';
+  await show('easing');
+  assert.equal(await page.$eval('#stage [data-ex-rm]', (p) => p.hidden), true, 'the line is hidden while motion is allowed');
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  try {
+    const host = await show('easing');
+    assert.equal(await page.$eval('#stage [data-ex-rm]', (p) => (p.hidden ? '' : p.textContent)), line);
+    await press('[data-ex-play]');
+    await wait(80);
+    const soon = await shot(host);
+    await wait(1500);
+    assert.ok(!(await differ(await shot(host), soon)), 'the end state shows at once');
+  } finally {
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+  }
+});
+
+test('the five Great Wave examples show the bundled picture', async () => {
+  const wave = ['visual-weight', 'framing', 'crop', 'color-grade', 'aspect-ratio'];
+  for (const id of wave) {
+    await show(id);
+    const url = await page.evaluate(() => getComputedStyle(document.querySelector('#stage [data-ex]').shadowRoot.querySelector('.wv')).backgroundImage);
+    assert.match(url, /\/ui\/guide\/great-wave\.jpg"\)$/, id);
+  }
+  const loaded = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/great-wave.jpg')).map((e) => e.responseStatus));
+  assert.ok(loaded.length > 0 && loaded.every((s) => s === 200), 'the picture loads from the app');
+});
+
+test('a tile draws the same example scaled to its width', async () => {
+  const sizes = await page.evaluate(async () => {
+    const stage = document.getElementById('stage');
+    stage.innerHTML = `<div style="width:176px">${TasteExamples.tile('kerning')}</div><div style="width:600px">${TasteExamples.tile('kerning')}</div>`;
+    TasteExamples.fit(stage);
+    await new Promise(requestAnimationFrame);
+    return [...stage.querySelectorAll('[data-ex]')].map((h) => {
+      const d = h.shadowRoot.querySelector('.d').getBoundingClientRect(), r = h.getBoundingClientRect();
+      return [Math.round(r.width), Math.round(r.height), Math.round(d.width), Math.round(d.height), h.inert];
+    });
+  });
+  assert.deepEqual(sizes, [[176, 98, 176, 98, true], [600, 333, 600, 333, true]]);
+});
