@@ -15,8 +15,9 @@
   function load() {
     if (!loading) {
       loading = Promise.all([
-        fetch(at('examples.json')).then((r) => (r.ok ? r.json() : {})),
-        fetch(at('examples.css')).then((r) => (r.ok ? r.text() : '')),
+        // Either file missing leaves the Guide without examples, so its tiles fall back to the word, never to unstyled drawings.
+        fetch(at('examples.json')).then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
+        fetch(at('examples.css')).then((r) => (r.ok ? r.text() : Promise.reject(r.status))),
       ]).then(([json, css]) => {
         sheet = new CSSStyleSheet();
         // A constructed sheet resolves url() against the page, not against examples.css, so the picture is named in full.
@@ -142,6 +143,9 @@
       else if (t.dataset.off != null) d.classList.remove('go');
       else d.dataset.s = t.dataset.st;
       d.classList.add('u');
+      // A control that hides itself hands focus to the one that undoes it, so a keyboard user is not left on nothing.
+      const back = t.dataset.on != null ? root.querySelector('[data-off]') : t.dataset.off != null ? root.querySelector('[data-on]') : null;
+      if (back) back.focus();
     });
     root.addEventListener('keydown', (ev) => {
       const h = ev.target.closest('.dg'), k = ev.key;
@@ -151,22 +155,28 @@
       const step = 12;
       nudge(d, h, px(d, '--dx') + (k === 'ArrowRight' ? step : k === 'ArrowLeft' ? -step : 0), px(d, '--dy') + (k === 'ArrowDown' ? step : k === 'ArrowUp' ? -step : 0));
     });
+    // One pointer drags at a time; a second finger or button is ignored until the first lets go.
+    let active = null;
     root.addEventListener('pointerdown', (ev) => {
       const h = ev.target.closest('.dg');
-      if (!h) return;
+      if (!h || active != null) return;
+      active = ev.pointerId;
       // The drawing is scaled, so pointer movement is divided by the scale to stay in the 360 x 200 units of data-b.
       const k = d.getBoundingClientRect().width / 360, x0 = ev.clientX, y0 = ev.clientY, bx = px(d, '--dx'), by = px(d, '--dy');
       h.setPointerCapture(ev.pointerId);
       d.classList.add('dr');
-      const move = (m) => nudge(d, h, bx + (m.clientX - x0) / k, by + (m.clientY - y0) / k);
-      const up = () => {
+      const mine = (m) => m.pointerId === active;
+      const move = (m) => { if (mine(m)) nudge(d, h, bx + (m.clientX - x0) / k, by + (m.clientY - y0) / k); };
+      const end = (m) => {
+        if (!mine(m)) return;
+        active = null;
         d.classList.remove('dr');
-        h.removeEventListener('pointermove', move);
+        for (const [type, fn] of handlers) h.removeEventListener(type, fn);
+        if (h.hasPointerCapture(m.pointerId)) h.releasePointerCapture(m.pointerId);
         if (h.dataset.back != null) nudge(d, h, 0, 0);
       };
-      h.addEventListener('pointermove', move);
-      h.addEventListener('pointerup', up, { once: true });
-      h.addEventListener('pointercancel', up, { once: true });
+      const handlers = [['pointermove', move], ['pointerup', end], ['pointercancel', end], ['lostpointercapture', end]];
+      for (const [type, fn] of handlers) h.addEventListener(type, fn);
     });
   }
 
@@ -175,12 +185,9 @@
     return host && host.shadowRoot ? [data[fig.dataset.exFigure], host.shadowRoot.querySelector('.d'), fig] : [];
   }
 
+  // Wires the controls around every figure in scope. Drawing is the page's call: it calls fit after each render,
+  // and a drawn example keeps its scale through the ResizeObserver.
   function mount(scope = document) {
-    load().then(() => fit(scope));
-    // Only draws what is new; a drawn example keeps its scale through the ResizeObserver, so typing in a search
-    // field or moving a slider does not measure every drawing again.
-    const added = new MutationObserver(() => { if (data) scope.querySelectorAll('[data-ex]').forEach(draw); });
-    added.observe(scope, { childList: true, subtree: true });
     const onClick = (ev) => {
       const t = ev.target.closest('[data-ex-o],[data-ex-play]');
       if (!t) return;
@@ -188,8 +195,12 @@
       if (!d) return;
       if (t.dataset.exO != null) {
         d.dataset.s = t.dataset.exO;
+        // A new version starts unplayed, so Play shows it from rest.
+        d.classList.remove('go', 'u');
         fig.querySelectorAll('[data-ex-o]').forEach((b) => b.setAttribute('aria-pressed', String(b === t)));
       } else {
+        // A keyframe animation cannot turn back midway, so a toggle waits for one still running to finish.
+        if (t.dataset.exPlay === '1' && d.getAnimations({ subtree: true }).some((a) => a.animationName && a.playState === 'running')) return;
         d.classList.add('u');
         if (t.dataset.exPlay === '2') { d.classList.remove('go'); void d.offsetWidth; d.classList.add('go'); } else d.classList.toggle('go');
         if (e.snd) sound(e.snd[d.dataset.s] || e.snd[0]);
@@ -208,7 +219,6 @@
     scope.addEventListener('input', onInput);
     motionQuery.addEventListener('change', onMotion);
     return () => {
-      added.disconnect();
       scope.removeEventListener('click', onClick);
       scope.removeEventListener('input', onInput);
       motionQuery.removeEventListener('change', onMotion);
