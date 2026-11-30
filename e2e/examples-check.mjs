@@ -28,17 +28,9 @@ before(async () => {
     }
   });
   await page.goto(`${taste}/ui/index.html`);
-  await page.evaluate(() => new Promise((ok, fail) => {
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = 'guide/examples.css';
-    document.head.append(link);
-    const s = document.createElement('script');
-    s.src = 'guide/examples.js';
-    s.onload = ok;
-    s.onerror = fail;
-    document.head.append(s);
-  }));
+  await page.waitForFunction(() => window.TasteExamples);
+  // A harness beside the Guide: one figure at a time on a 360 px stage, so one drawn unit is one pixel.
+  // The first check below opens the same examples through the Guide itself.
   data = await page.evaluate(async () => {
     document.getElementById('app').hidden = true;
     const stage = document.createElement('div');
@@ -114,7 +106,47 @@ async function same(x, y) {
   if (x.length !== y.length || x[1] !== y[1] || x[2] !== y[2] || await differ(x[0], y[0])) return false;
   return !x[3] || !y[3] || !(await differ(x[3], y[3]));
 }
+const drawing = () => page.evaluateHandle(() => document.querySelector('#stage [data-ex]').shadowRoot.querySelector('.d'));
 const slide = (to) => page.$eval('#stage [data-ex-v]', (r, v) => { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }, String(to));
+
+test('the Guide paints a tile, and its word page answers the slider', async () => {
+  const guide = await browser.newPage();
+  try {
+    await guide.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+    await guide.goto(`${taste}/ui/index.html`);
+    await guide.waitForSelector('#nav-guide');
+    await guide.click('#nav-guide');
+    await guide.waitForFunction(() => document.querySelector('#gt-kerning [data-ex]')?.shadowRoot?.querySelector('.d'));
+    // The Guide settles in when it arrives, so its tiles are photographed once that has finished.
+    const settled = () => guide.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    await settled();
+    const tile = await guide.$('#gt-kerning [data-ex]');
+    assert.ok(await inked(Buffer.from(await tile.screenshot())) > 200, 'the Kerning tile is painted');
+    await guide.click('#gt-kerning');
+    await guide.waitForFunction(() => document.querySelector('[data-ex-figure="kerning"] [data-ex]')?.shadowRoot?.querySelector('.d'));
+    await settled();
+    const host = await guide.$('[data-ex-figure="kerning"] [data-ex]');
+    const before = Buffer.from(await host.screenshot());
+    await guide.$eval('[data-ex-figure="kerning"] [data-ex-v]', (r) => { r.value = '0.08'; r.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await guide.$eval('[data-ex-figure="kerning"] output', (o) => o.textContent), '0.08em');
+    assert.ok(await differ(before, Buffer.from(await host.screenshot())), 'the word page drawing follows its slider');
+  } finally { await guide.close(); }
+});
+
+test('without its stylesheet the Guide has no examples, so tiles show the word', async () => {
+  const bare = await browser.newPage();
+  try {
+    await bare.setRequestInterception(true);
+    bare.on('request', (r) => (r.url().endsWith('/guide/examples.css') ? r.respond({ status: 404, body: '' }) : r.continue()));
+    await bare.goto(`${taste}/ui/index.html`);
+    await bare.waitForFunction(() => window.TasteExamples);
+    assert.deepEqual(await bare.evaluate(() => TasteExamples.load()), {});
+    await bare.click('#nav-guide');
+    await bare.waitForSelector('#gt-kerning');
+    assert.equal(await bare.$eval('#gt-kerning .ex-none', (e) => e.textContent), 'Kerning');
+    assert.equal(await bare.$('#gt-kerning [data-ex]'), null);
+  } finally { await bare.close(); }
+});
 
 test('every craft word draws its example in every version, inside a 360 by 200 box', async () => {
   for (const id of ids) {
@@ -149,8 +181,12 @@ test('each slider changes the example and its live value', async () => {
     const ends = [max, min, min + Math.round((max - min) / 2 / step) * step].filter((x) => x !== start);
     let follows = false;
     for (const end of ends) {
-      follows ||= !(await same(start_, await state(id, () => slide(end))));
-      assert.notEqual(await page.$eval('#stage output', (o) => o.textContent), value, `${id}: the value follows the slider to ${end}`);
+      const moved = await state(id, () => slide(end));
+      if (!(await same(start_, moved))) follows = true;
+      const shown = await page.$eval('#stage output', (o) => o.textContent);
+      // The contrast readout is owned by the check below; every other readout is the value and its unit.
+      if (data[id].v[7] === 'cr') assert.notEqual(shown, value, `${id}: the readout follows the slider to ${end}`);
+      else assert.equal(shown, `${end}${data[id].v[7] ?? data[id].v[5]}`, `${id}: the readout at ${end}`);
     }
     assert.ok(follows, `${id}: the example follows the slider`);
   }
@@ -225,17 +261,22 @@ test('Affordance and Direct manipulation follow the pointer and the arrow keys, 
 
 test('with Reduce Motion on, Play lands on the end at once and a line says so', async () => {
   const line = 'Reduce motion is on, so this example jumps to its end.';
-  await show('easing');
+  // The end pose is where Easing's mover lands with motion allowed, once its 0.9 s move has finished.
+  let host = await show('easing');
   assert.equal(await page.$eval('#stage [data-ex-rm]', (p) => p.hidden), true, 'the line is hidden while motion is allowed');
+  const rest = await shot(host);
+  await press('[data-ex-play]');
+  await wait(1500);
+  const end = await shot(host);
+  assert.ok(await differ(end, rest), 'the end pose is not the rest pose');
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   try {
-    const host = await show('easing');
+    host = await show('easing');
     assert.equal(await page.$eval('#stage [data-ex-rm]', (p) => (p.hidden ? '' : p.textContent)), line);
     await press('[data-ex-play]');
-    await wait(80);
-    const soon = await shot(host);
-    await wait(1500);
-    assert.ok(!(await differ(await shot(host), soon)), 'the end state shows at once');
+    // Two animation frames: the press is styled in the first and painted by the second.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    assert.ok(!(await differ(await shot(host), end)), 'the first frame after Play is already the end pose');
   } finally {
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   }
@@ -264,4 +305,68 @@ test('a tile draws the same example scaled to its width', async () => {
     });
   });
   assert.deepEqual(sizes, [[176, 98, 176, 98, true], [600, 333, 600, 333, true]]);
+});
+
+test('choosing another version puts a played example back at rest', async () => {
+  const host = await show('easing');
+  const rest = await shot(host);
+  await press('[data-ex-play]');
+  await wait(1500);
+  await press('[data-ex-o="2"]');
+  await press('[data-ex-o="1"]');
+  await wait(1500);
+  assert.ok(!(await differ(await shot(host), rest)), 'Ease out is back where it started');
+});
+
+test('Must finish first keeps its panel moving when pressed again midway', async () => {
+  await show('interruptible-animation');
+  await press('[data-ex-o="0"]');
+  await press('[data-ex-play]');
+  await wait(300);
+  await press('[data-ex-play]');
+  const running = await (await drawing()).evaluate((d) => d.getAnimations({ subtree: true }).map((a) => [a.animationName, a.playState]));
+  assert.deepEqual(running, [['ia-o', 'running']], 'the opening animation carries on');
+  await wait(1200);
+  assert.equal(await (await drawing()).evaluate((d) => new DOMMatrix(getComputedStyle(d.querySelector('.pn')).transform).m41), 0, 'the panel finishes open');
+});
+
+test('Undo takes focus from Delete, and Delete gets it back', async () => {
+  await show('undo');
+  const focused = () => page.evaluate(() => document.querySelector('#stage [data-ex]').shadowRoot.activeElement?.textContent ?? '');
+  await (await drawing()).evaluate((d) => d.querySelector('[data-on]').focus());
+  await page.keyboard.press('Enter');
+  assert.equal(await focused(), 'Undo');
+  await wait(300);
+  assert.equal(await (await drawing()).evaluate((d) => getComputedStyle(d.querySelector('.rw')).visibility), 'hidden', 'the deleted row cannot be reached');
+  await page.keyboard.press('Enter');
+  assert.equal(await focused(), 'Delete');
+});
+
+test('Whole print shows the whole Great Wave once, with the panel either side', async () => {
+  const host = await show('framing');
+  await press('[data-ex-o="1"]');
+  await wait(700);
+  const columns = await page.evaluate(`(async () => { ${far} const p = await ${pixels(await shot(host))}, w = 360;
+    const inkedAt = (x) => { let n = 0; for (let y = 2; y < 198; y++) if (far(p, (y * w + x) * 4, 255, 250, 240)) n++; return n; };
+    return [inkedAt(20), inkedAt(180), inkedAt(340)]; })()`);
+  // 720 x 494 fitted to a 200 px height is 291 px wide, so 34 px of panel shows at each side.
+  assert.deepEqual([columns[0], columns[2]], [0, 0], 'no repeat or crop reaches the sides');
+  assert.ok(columns[1] > 150, 'the print fills the middle from top to bottom');
+});
+
+test('a drag lets go when the drawing loses the pointer', async () => {
+  await show('affordance');
+  const handle = await page.evaluateHandle(() => document.querySelector('#stage [data-ex]').shadowRoot.querySelector('.dg'));
+  const dx = () => page.evaluate(() => parseFloat(document.querySelector('#stage [data-ex]').shadowRoot.querySelector('.d').style.getPropertyValue('--dx')) || 0);
+  const b = await handle.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 30, y, { steps: 3 });
+  const held = await dx();
+  // The page can take the pointer away, as a system gesture does; the drawing must stop following it.
+  await handle.evaluate((h) => h.releasePointerCapture(1));
+  await page.mouse.move(x + 60, y, { steps: 3 });
+  await page.mouse.up();
+  assert.equal(await dx(), held, 'moving after the pointer is lost does not drag');
+  assert.equal(await (await drawing()).evaluate((d) => d.classList.contains('dr')), false);
 });

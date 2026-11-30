@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import TasteCore
 
 @Suite struct GuideExampleTests {
     // Intent: part 3 of the approved Guide plan - one drawn example per craft word, of which 93 switch
@@ -8,13 +9,7 @@ import Testing
     // Great Wave is used by Visual weight, Framing, Crop, Color grade and Aspect ratio.
     @Test func everyWordHasTheExampleThePlanDescribes() throws {
         let markdown = try String(contentsOf: Fixtures.repo.appendingPathComponent("docs/craft-vocabulary.md"), encoding: .utf8)
-        var exampleIDs = [String: String]()
-        for line in markdown.split(separator: "\n") where line.hasPrefix("|") {
-            let cells = line.dropFirst().dropLast().split(separator: "|", omittingEmptySubsequences: false)
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-            guard cells.count == 8, cells[0] != "Word", !cells[0].hasPrefix("---") else { continue }
-            exampleIDs[cells[7]] = cells[0]
-        }
+        let exampleIDs = Dictionary(uniqueKeysWithValues: Guide.parse(markdown).flatMap(\.words).map { ($0.example, $0.word) })
         let guide = Fixtures.repo.appendingPathComponent("app/Resources/ui/guide")
         let data = try Data(contentsOf: guide.appendingPathComponent("examples.json"))
         let examples = try #require(try JSONSerialization.jsonObject(with: data) as? [String: [String: Any]])
@@ -29,7 +24,9 @@ import Testing
                                 "Game feel", "Reward schedule", "Pacing", "Delight"])
         // A sound plays on a press only, so every sounding example needs Play, and a sound for each version it has.
         for (id, e) in examples {
-            guard let sounds = e["snd"] as? [[[Double]]] else { continue }
+            guard e["snd"] != nil else { continue }
+            // Delight's plain version is silent on purpose, so an empty list is a version's sound too.
+            let sounds = try #require(e["snd"] as? [[[Double]]], "\(id) has a sound that is not a list of notes for each version")
             #expect(e["p"] != nil, "\(id) sounds but has no Play")
             let versions = (e["o"] as? [String])?.count ?? 1
             // One list serves every version; otherwise each version has its own.
