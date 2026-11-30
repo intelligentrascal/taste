@@ -186,7 +186,7 @@ app.addEventListener('click', (e) => {
   }
 });
 app.addEventListener('input', (e) => {
-  if (e.target.id === 'gq') { guide.q = e.target.value; guideFilter(); if (EX()) EX().fit(app); }
+  if (e.target.id === 'gq') { guide.q = e.target.value; guideFilter(); }
 });
 app.addEventListener('keydown', (e) => {
   const t = e.target;

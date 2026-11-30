@@ -72,11 +72,10 @@
     if (host.hasAttribute('data-ex-live')) live(root);
   }
 
+  // Draws the examples new since the last call. A drawn example keeps its scale through the ResizeObserver,
+  // including when a hidden tile is shown again.
   function fit(scope = document) {
-    scope.querySelectorAll('[data-ex]').forEach((host) => {
-      draw(host);
-      host.style.setProperty('--k', host.clientWidth / 360);
-    });
+    scope.querySelectorAll('[data-ex]').forEach(draw);
   }
 
   function sound(notes) {
@@ -143,9 +142,15 @@
       else if (t.dataset.off != null) d.classList.remove('go');
       else d.dataset.s = t.dataset.st;
       d.classList.add('u');
-      // A control that hides itself hands focus to the one that undoes it, so a keyboard user is not left on nothing.
-      const back = t.dataset.on != null ? root.querySelector('[data-off]') : t.dataset.off != null ? root.querySelector('[data-on]') : null;
-      if (back) back.focus();
+      // A control that hides its row makes the row inert at once, while it fades, and hands focus to the control that
+      // undoes it; undoing frees the row before focus goes back, since an inert element cannot take focus.
+      if (t.dataset.on != null) {
+        t.parentElement.inert = true;
+        root.querySelector('[data-off]')?.focus();
+      } else if (t.dataset.off != null) {
+        const on = root.querySelector('[data-on]');
+        if (on) { on.parentElement.inert = false; on.focus(); }
+      }
     });
     root.addEventListener('keydown', (ev) => {
       const h = ev.target.closest('.dg'), k = ev.key;
@@ -194,9 +199,12 @@
       const [e, d, fig] = drawingOf(t);
       if (!d) return;
       if (t.dataset.exO != null) {
+        // A new version starts unplayed and cuts straight to rest, so only Play moves it.
+        const played = d.classList.contains('go') || d.classList.contains('u');
+        if (played) d.classList.add('cut');
         d.dataset.s = t.dataset.exO;
-        // A new version starts unplayed, so Play shows it from rest.
         d.classList.remove('go', 'u');
+        if (played) { void d.offsetWidth; d.classList.remove('cut'); }
         fig.querySelectorAll('[data-ex-o]').forEach((b) => b.setAttribute('aria-pressed', String(b === t)));
       } else {
         // A keyframe animation cannot turn back midway, so a toggle waits for one still running to finish.
