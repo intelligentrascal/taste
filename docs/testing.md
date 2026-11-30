@@ -34,7 +34,7 @@ Arc cannot be driven this way, so it is checked by hand below.
 
 ## Navigation, capture and package regression checks
 
-With the disposable Taste app above running in check mode, and `TASTE_CLAUDE=e2e/fixtures/claude-stand-in.sh` so new saves get the craft labels Kerning and Easing without asking Claude, run:
+With the disposable Taste app above running in check mode, and `TASTE_CLAUDE=e2e/fixtures/claude-stand-in.sh` so an explicit label request returns Kerning and Easing without asking Claude, run:
 
 ```sh
 node --test e2e/navigation-check.mjs e2e/capture-check.mjs e2e/addon-package-check.mjs e2e/guide-check.mjs e2e/examples-check.mjs

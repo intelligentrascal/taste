@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
 // Intent: the approved Guide plan (part 2) - Library and Guide in the top bar, a searchable and browsable
@@ -34,8 +33,7 @@ test('Library and Guide in the top bar move between the two', () => inGuide(asyn
   assert.equal(await text(page, '.lead .eyebrow'), 'Craft words, shown');
   assert.equal(await text(page, '#gcount'), '136 words in 15 areas. Open any word to try its example.');
   await page.click('#nav-library');
-  await page.waitForSelector('#q');
-  assert.equal(await text(page, 'h1'), 'Library');
+  await page.waitForSelector('#manual-paste');
   assert.equal(await page.$eval('#nav-library', (b) => b.getAttribute('aria-current')), 'page');
 }));
 
@@ -132,30 +130,29 @@ test('Below 700 px the guide is one column, areas are a row and tiles sit two ac
 // Intent: the approved Guide plan (part 4) - a craft label on a save opens that word's Guide page, the word
 // page lists the saves carrying it and opens them, and the line saying labels are suggestions stays.
 // Labels come from e2e/fixtures/claude-stand-in.sh, which the check app runs as TASTE_CLAUDE.
-const fixture = fileURLToPath(new URL('../app/Tests/Fixtures/orbit.svg', import.meta.url));
 async function labelledSave(page) {
-  return page.evaluate(async (path) => {
-    await call('labelSettings', { enabled: true, dailyLimit: 200 });
-    const { ids: [id] } = await call('importPaths', { paths: [path] });
-    for (let i = 0; i < 100; i++) {
-      const r = await call('get', { id });
-      if (r.reference.labels.length) return { id, title: r.title, labels: r.reference.labels.map((l) => l.word) };
-      await new Promise((ok) => setTimeout(ok, 100));
-    }
-    throw new Error('The stand-in gave no craft labels; run the check app with TASTE_CLAUDE=e2e/fixtures/claude-stand-in.sh');
-  }, fixture);
-}
-async function openSave(page, id) {
+  const uri = new URL('../app/Tests/Fixtures/orbit.svg', import.meta.url).href;
+  const clipboard = await fetch(`${taste}/dev/clipboard`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ representations: { 'public.file-url': Buffer.from(uri).toString('base64') } }),
+  });
+  assert.equal(clipboard.ok, true);
+  await page.evaluate(() => call('labelSettings', { enabled: true, dailyLimit: 200 }));
   await page.click('#nav-library');
-  await page.waitForSelector(`#open-${id}`);
-  await page.click(`#open-${id}`);
+  await page.waitForSelector('#manual-paste');
+  await page.click('#manual-paste');
+  await page.waitForSelector('#open-saved');
+  const id = await page.$eval('#open-saved', button => button.dataset.open);
+  await page.click('#open-saved');
+  await page.waitForSelector('#label-now');
+  await page.click('#label-now');
   await page.waitForSelector('#label-kerning');
+  return { id, title: await text(page, 'h1'), labels: await page.$$eval('.labelword', buttons => buttons.map(button => button.textContent)) };
 }
 
 test('A craft label on a save opens its word, which lists the save and opens it again', () => inGuide(async (page) => {
   const save = await labelledSave(page);
   assert.deepEqual(save.labels, ['Kerning', 'Easing']);
-  await openSave(page, save.id);
   assert.ok((await page.$$eval('.line p.meta', (ps) => ps.map((p) => p.textContent))).includes('Craft words are suggestions you can remove. They are not your preferences.'));
   await page.click('#label-kerning');
   await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Kerning');
@@ -171,7 +168,6 @@ test('A craft label on a save opens its word, which lists the save and opens it 
 
 test('Removing a craft label keeps the others and leaves the word page without that save', () => inGuide(async (page) => {
   const save = await labelledSave(page);
-  await openSave(page, save.id);
   await page.click('[data-remove-label="Easing"]');
   await page.waitForFunction(() => !document.getElementById('label-easing'));
   assert.deepEqual(await page.$$eval('.labelword', (bs) => bs.map((b) => b.textContent)), ['Kerning']);
