@@ -13,17 +13,20 @@ const LENSES = [
 const BROWSE = [['areas', 'By area'], ['lens', 'By lens'], ['az', 'A to Z']];
 // The five places to look, from the captain's second slide, each opening the area it trains.
 const EAT = [['Play', 'Play games'], ['Interaction', 'Try other tools'], ['Objects', 'Look at beautiful things'], ['Motion', 'Learn motion design'], ['Film and story', 'Watch more movies']];
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 const guide = { areas: [], words: [], byName: new Map(), byId: new Map(), q: '', browse: 'areas', word: '', mine: [] };
 
-async function guidePrepare() {
+async function guideLoad() {
   if (!guide.words.length) {
     const areas = await call('guide');
     guide.areas = areas.map((a) => ({ ...a, id: slug(a.name) }));
     guide.words = guide.areas.flatMap((a) => a.words.map((w) => ({ ...w, area: a })));
     for (const w of guide.words) { guide.byName.set(w.word.toLowerCase(), w); guide.byId.set(w.example, w); }
   }
+}
+
+async function guidePrepare() {
+  await guideLoad();
   if (EX()) await EX().load();
   if (state.page === 'word') {
     const w = guide.byId.get(guide.word);
@@ -143,6 +146,13 @@ function openWord(id, from) {
   state.route.push({ page: state.page, id: state.id, tab: state.tab, word: guide.word, focus: from && from.id, scroll: window.scrollY });
   state.page = 'word'; guide.word = id;
   return render({ focusLead: true });
+}
+
+// A craft label on a save opens its word; labels are only ever words from the same bundled list.
+async function openWordNamed(name, from) {
+  await guideLoad();
+  const w = guide.byName.get(name.toLowerCase());
+  if (w) return openWord(w.example, from);
 }
 
 function openGuide() {

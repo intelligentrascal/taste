@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
 // Intent: the approved Guide plan (part 2) - Library and Guide in the top bar, a searchable and browsable
@@ -127,3 +128,56 @@ test('Below 700 px the guide is one column, areas are a row and tiles sit two ac
   assert.equal(await page.$eval('.rail', (r) => getComputedStyle(r).display), 'flex');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'No sideways scroll');
 }, 390));
+
+// Intent: the approved Guide plan (part 4) - a craft label on a save opens that word's Guide page, the word
+// page lists the saves carrying it and opens them, and the line saying labels are suggestions stays.
+// Labels come from e2e/fixtures/claude-stand-in.sh, which the check app runs as TASTE_CLAUDE.
+const fixture = fileURLToPath(new URL('../app/Tests/Fixtures/orbit.svg', import.meta.url));
+async function labelledSave(page) {
+  return page.evaluate(async (path) => {
+    await call('labelSettings', { enabled: true, dailyLimit: 200 });
+    const { ids: [id] } = await call('importPaths', { paths: [path] });
+    for (let i = 0; i < 100; i++) {
+      const r = await call('get', { id });
+      if (r.reference.labels.length) return { id, title: r.title, labels: r.reference.labels.map((l) => l.word) };
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    throw new Error('The stand-in gave no craft labels; run the check app with TASTE_CLAUDE=e2e/fixtures/claude-stand-in.sh');
+  }, fixture);
+}
+async function openSave(page, id) {
+  await page.click('#nav-library');
+  await page.waitForSelector(`#open-${id}`);
+  await page.click(`#open-${id}`);
+  await page.waitForSelector('#label-kerning');
+}
+
+test('A craft label on a save opens its word, which lists the save and opens it again', () => inGuide(async (page) => {
+  const save = await labelledSave(page);
+  assert.deepEqual(save.labels, ['Kerning', 'Easing']);
+  await openSave(page, save.id);
+  assert.ok((await page.$$eval('.line p.meta', (ps) => ps.map((p) => p.textContent))).includes('Craft words are suggestions you can remove. They are not your preferences.'));
+  await page.click('#label-kerning');
+  await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Kerning');
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H1');
+  assert.equal(await text(page, `#mine-${save.id}`), save.title);
+  await page.click(`#mine-${save.id}`);
+  await page.waitForFunction((t) => document.querySelector('h1')?.textContent === t, {}, save.title);
+  await page.click('#back');
+  await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Kerning');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement.id === 'label-kerning');
+}));
+
+test('Removing a craft label keeps the others and leaves the word page without that save', () => inGuide(async (page) => {
+  const save = await labelledSave(page);
+  await openSave(page, save.id);
+  await page.click('[data-remove-label="Easing"]');
+  await page.waitForFunction(() => !document.getElementById('label-easing'));
+  assert.deepEqual(await page.$$eval('.labelword', (bs) => bs.map((b) => b.textContent)), ['Kerning']);
+  await page.click('#nav-guide');
+  await page.waitForSelector('#gt-easing');
+  await page.click('#gt-easing');
+  await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Easing');
+  assert.equal(await page.$(`#mine-${save.id}`), null);
+}));

@@ -32,13 +32,13 @@ Arc cannot be driven this way, so it is checked by hand below.
 
 ## Navigation, capture and package regression checks
 
-With the disposable Taste app above running in check mode, run:
+With the disposable Taste app above running in check mode, and `TASTE_CLAUDE=e2e/fixtures/claude-stand-in.sh` so new saves get the craft labels Kerning and Easing without asking Claude, run:
 
 ```sh
 node --test e2e/navigation-check.mjs e2e/capture-check.mjs e2e/addon-package-check.mjs e2e/guide-check.mjs
 ```
 
-The navigation check clicks through the real Taste interface. The capture check reads painted pixels from a reduced copy of Clay’s consent layout without contacting the site. The guide check opens the Guide from the top bar, searches, browses by lens and A to Z, opens a word with Enter and returns with Escape, and lays the page out at 390 px. The package check loads the add-on in Chromium and reads the background entry from its running service worker.
+The navigation check clicks through the real Taste interface. The capture check reads painted pixels from a reduced copy of Clay’s consent layout without contacting the site. The guide check opens the Guide from the top bar, searches, browses by lens and A to Z, opens a word with Enter and returns with Escape, and lays the page out at 390 px. It also saves a picture, follows its craft label to the word's page, opens the save from that page and removes a label. The package check loads the add-on in Chromium and reads the background entry from its running service worker.
 
 ## Checks that need a person
 

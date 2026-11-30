@@ -15,6 +15,7 @@ async function call(method, params = {}) {
   return body.result;
 }
 
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const fileUrl = (u) => (u && !inWindow ? u.replace('taste://app/', '/') : u);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const say = (s) => { announcer.textContent = s; };
@@ -452,7 +453,7 @@ function detail() {
   const r = d.reference;
   const { stage, info } = stageFor(d);
   const labels = r.keepOffClaude ? '<p>Kept off Claude. Nothing from this reference is sent.</p>'
-    : r.labels.length ? `<div class="labels">${r.labels.map((l) => `<button class="labelchip" data-remove-label="${esc(l.word)}" aria-label="Remove craft word ${esc(l.word)}">${esc(l.word)} ×</button>`).join('')}</div>`
+    : r.labels.length ? `<div class="labels">${r.labels.map((l) => `<span class="labelchip"><button type="button" class="labelword" id="label-${slug(l.word)}" data-guide-word="${esc(l.word)}" aria-label="${esc(l.word)}, open in the Guide">${esc(l.word)}</button><button type="button" class="labelremove" data-remove-label="${esc(l.word)}" aria-label="Remove craft word ${esc(l.word)}">×</button></span>`).join('')}</div>`
       : `<p class="meta">${esc(r.labelState || 'No craft words yet.')}</p>`;
   const source = r.url ? `<button class="btn" data-external="${esc(r.url)}">${esc(host(r.url))} · Open source</button>` : '<p>No source added.</p>';
   const repo = r.repository && r.repository.description ? `<p>${esc(r.repository.description)}</p>` : '';
@@ -755,6 +756,7 @@ app.addEventListener('click', async (e) => {
     if (t.hasAttribute('data-live-toggle')) { const el = t.closest('.thumb'); el.dataset.userPlay = el.dataset.userPlay === '1' ? '' : '1'; return liveSync(el); }
     if (t.dataset.external) { e.preventDefault(); return call('openExternal', { url: t.dataset.external }); }
     if (t.dataset.tab) { if (state.carry) state.carry.cancel(); state.tab = t.dataset.tab; await render({}); document.getElementById('tab-' + state.tab).focus(); return; }
+    if (t.dataset.guideWord) return openWordNamed(t.dataset.guideWord, t);
     if (t.dataset.removeLabel) { await call('update', { id: state.id, removeLabel: t.dataset.removeLabel }); say(`Removed ${t.dataset.removeLabel}.`); await render({}); return; }
     switch (t.dataset.do) {
       case 'back': return back();
