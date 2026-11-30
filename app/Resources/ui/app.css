@@ -191,3 +191,59 @@ h1[tabindex="-1"]:focus{outline:none}
 .live-toggle[aria-pressed=true] .pause{display:inline}
 /* The script sets .calm from Reduce Motion, so the play control and the held stills follow one switch. */
 .calm .live-toggle{display:grid}
+
+/* Library and Guide in the top bar: the current one is filled, like an on pill. */
+.topnav{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:99px;background:var(--panel)}
+.navbtn{border:0;border-radius:99px;background:none;padding:4px 13px;min-height:28px;font-weight:650;font-size:13px;color:var(--sub);transition:background-color var(--m-out) var(--ease),color var(--m-out) var(--ease)}
+.navbtn:hover{color:var(--ink);background:var(--quiet)}
+.navbtn[aria-current=page]{background:var(--accent);color:var(--on)}
+
+/* The Guide. Tiles hold a drawn example scaled from its 360 by 200 box (guide/examples.css owns the box). */
+.guide .start{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.guide .start .panel{gap:8px;padding:14px 16px}
+.guide .start p{font-size:13.5px;line-height:1.45;color:var(--sub)}
+.guide .start b{color:var(--ink)}
+.guide .start .pill{min-height:28px;padding:3px 11px;font-size:12.5px}
+.say{font-family:var(--display);font-size:15px;line-height:1.45;color:var(--ink)}
+.guide .start p.say{color:var(--ink)}
+.say mark{background:none;color:var(--accent);font-style:italic}
+.guide .bar input{border-radius:99px;padding-inline:16px}
+.gbody{display:grid;grid-template-columns:180px minmax(0,1fr);gap:26px;align-items:start}
+.gbody.one{grid-template-columns:minmax(0,1fr)}
+/* The window's rounded frame hides overflow; clip keeps the corners without stopping the side list from sticking. */
+#app:has(.gbody){overflow:clip}
+.rail{position:sticky;top:16px;display:grid;gap:2px}
+.rail button{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;border:0;border-radius:10px;background:none;color:var(--sub);font-size:13px;text-align:left}
+.rail button:hover{background:var(--quiet);color:var(--ink)}
+.rail button[aria-current=true]{background:var(--quiet);color:var(--ink);font-weight:650}
+.rail .count{font:600 11px/1 ui-monospace,Menlo,monospace}
+.gsec{display:grid;gap:12px;padding-bottom:26px;scroll-margin-top:16px}
+.gsec header{display:grid;gap:3px}
+.gsec header div{display:flex;align-items:baseline;gap:10px}
+.gsec header p{color:var(--sub)}
+.gsec h2:focus{outline:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+.tile{display:grid;gap:5px;align-content:start;padding:7px 7px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);cursor:pointer;min-width:0;
+  transition:transform var(--m-out) var(--ease),border-color var(--m-out) var(--ease)}
+.tile b{padding:4px 5px 0;font:500 18px/1.15 var(--display);letter-spacing:-.02em}
+.tile .m{padding:0 5px;font-size:13px;line-height:1.35;color:var(--sub)}
+.tile .why{padding:0 5px;font-size:12px;line-height:1.3;color:var(--accent)}
+.tile .why:empty{display:none}
+@media(hover:hover) and (pointer:fine){.tile:hover{border-color:var(--rule);transform:translateY(-2px);transition-duration:var(--m-in)}}
+.tile:active{transform:translateY(1px) scale(.985);transition-duration:var(--m-press)}
+.ex-fit{border-radius:11px;overflow:hidden}
+.ex-none{aspect-ratio:9/5;display:grid;place-items:center;padding:12px;border-radius:11px;background:var(--quiet);color:var(--sub);font:500 20px/1.15 var(--display);text-align:center}
+.ex-none.big{font:14px/1.5 var(--face)}
+.guide .side{gap:14px}
+.guide .side h3.eyebrow{font:650 11px/1.3 var(--face);margin-bottom:3px}
+.guide .side>div>div{font-size:14.5px}
+.mine{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.pn{display:flex;justify-content:space-between;gap:10px}
+@media(max-width:700px){
+  .guide .start,.gbody{grid-template-columns:minmax(0,1fr)}
+  .rail{position:static;display:flex;overflow-x:auto;gap:6px;padding-bottom:4px}
+  .rail button{flex:none;border:1px solid var(--line);border-radius:99px;padding:5px 11px}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .tile b{font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){.tile:hover,.tile:active{transform:none!important}.tile{transition-property:border-color!important}}

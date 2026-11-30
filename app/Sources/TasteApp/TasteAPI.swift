@@ -15,6 +15,7 @@ final class TasteAPI {
     let capturer: SiteCapturer
     var notify: (_ event: [String: Any]) -> Void = { _ in }
     var vocabulary: [VocabularyWord]
+    var guide: [GuideArea] = []
 
     init(library: Library, labeler: Labeler, capturer: SiteCapturer, vocabulary: [VocabularyWord]) {
         self.library = library; self.labeler = labeler; self.capturer = capturer; self.vocabulary = vocabulary
@@ -28,6 +29,7 @@ final class TasteAPI {
         switch method {
         case "state": return state()
         case "list": return list(p)
+        case "guide": return jsonObject(guide)
         case "get": return try get(str(p, "id"))
         case "saveText": return try await saveText(p)
         case "chooseFiles": return try await chooseFiles(p)

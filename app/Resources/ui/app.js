@@ -42,7 +42,9 @@ const state = {
 function chrome(path, right = '') {
   const logo = `<button type="button" class="library-mark" data-do="home" aria-label="Go to library">${mark('glyph')}</button>`;
   const back = state.route.length ? '<button class="btn" data-do="back" id="back">Back</button>' : '';
-  return `<header class="chrome"><div class="path">${logo}${back}<span>${path}</span></div><div class="row">${right}</div></header>`;
+  const inGuide = state.page === 'guide' || state.page === 'word';
+  const nav = `<nav class="topnav" aria-label="Taste"><button type="button" class="navbtn" data-do="home" id="nav-library"${inGuide ? '' : ' aria-current="page"'}>Library</button><button type="button" class="navbtn" data-do="guide" id="nav-guide"${inGuide ? ' aria-current="page"' : ''}>Guide</button></nav>`;
+  return `<header class="chrome"><div class="path">${logo}${back}<span>${path}</span></div><div class="row">${right}${nav}</div></header>`;
 }
 function lead(eyebrow, title, text, art = true) {
   return `<div class="lead"><div><div class="eyebrow">${esc(eyebrow)}</div><h1 tabindex="-1">${esc(title)}</h1>${text ? `<p>${text}</p>` : ''}</div>${art ? mark() : ''}</div>`;
@@ -66,9 +68,15 @@ async function back() {
   const prev = state.route.pop();
   if (!prev) return state.page === 'library' ? undefined : home();
   state.page = prev.page; state.id = prev.id; state.tab = prev.tab;
+  if (prev.word !== undefined) guide.word = prev.word;
   await render({});
+  if (prev.scroll !== undefined) window.scrollTo(0, prev.scroll);
   const el = prev.focus && document.getElementById(prev.focus);
-  if (el) el.focus();
+  if (el) {
+    el.focus({ preventScroll: prev.scroll !== undefined });
+    const r = el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) el.scrollIntoView({ block: 'center' });
+  }
 }
 
 // ---------- library ----------
@@ -639,7 +647,7 @@ function settings() {
 }
 
 // ---------- rendering ----------
-const views = { library, detail, new: save, receipt, assets, mark: markView, share: shareView, prepared, suggest, settings };
+const views = { library, detail, new: save, receipt, assets, mark: markView, share: shareView, prepared, suggest, settings, guide: () => guideHome(), word: () => guideWord() };
 
 async function render({ focusLead = false, carry = null } = {}) {
   if (state.page === 'library') await loadList();
@@ -647,6 +655,7 @@ async function render({ focusLead = false, carry = null } = {}) {
     try { state.ref = await call('get', { id: state.id }); } catch (e) { state.page = 'library'; state.route = []; await loadList(); }
   }
   if (state.page === 'settings') state.settings = await call('state');
+  if (state.page === 'guide' || state.page === 'word') await guidePrepare();
   app.innerHTML = (views[state.page] || library)();
   // The first screen at launch stands still; only a screen the person moved to settles in.
   const arrived = state.shownPage !== undefined && (state.shownPage !== state.page || state.shownId !== state.id);
@@ -654,9 +663,10 @@ async function render({ focusLead = false, carry = null } = {}) {
   document.getElementById('skip-library').hidden = state.page !== 'library';
   if (state.page === 'library') results();
   if (state.page === 'detail') afterDetail(carry);
+  if (state.page === 'guide' || state.page === 'word') guideAfter();
   if (arrived) enterView(Boolean(carry));
   if (focusLead) { const h = app.querySelector('h1'); if (h) h.focus({ preventScroll: true }); }
-  if (state.page !== 'library' || focusLead) window.scrollTo(0, 0);
+  if ((state.page !== 'library' && state.page !== 'guide') || focusLead) window.scrollTo(0, 0);
 }
 
 // A new screen settles in from the top, the title first, so the eye starts where the screen begins.
@@ -749,6 +759,7 @@ app.addEventListener('click', async (e) => {
     switch (t.dataset.do) {
       case 'back': return back();
       case 'home': return home();
+      case 'guide': return openGuide();
       case 'new': return startSave();
       case 'choose': {
         const r = await call('chooseFiles', { keepOffClaude: state.saveOff, crewFrom: state.saveCrew ? (state.saveCrewFrom || 'the crew') : '' });
@@ -840,6 +851,7 @@ document.addEventListener('keydown', async (e) => {
     if (first) { e.preventDefault(); return open(first.dataset.open, first); }
   }
   if (e.key === '/' && !typing && state.page === 'library') { e.preventDefault(); document.getElementById('q').focus(); }
+  if (e.key === '/' && !typing && state.page === 'guide') { e.preventDefault(); document.getElementById('gq').focus(); }
   const p = e.target.closest && e.target.closest('#filters .pill');
   if (p && ['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) {
     const all = [...document.querySelectorAll('#filters .pill')], i = all.indexOf(p);

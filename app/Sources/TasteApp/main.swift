@@ -184,10 +184,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func applicationDidFinishLaunching(_ note: Notification) {
         library = Library(root: Library.defaultRoot())
-        let vocabulary = Vocabulary.parse(Resources.text("craft-vocabulary.md"))
+        let vocabularyText = Resources.text("craft-vocabulary.md")
+        let vocabulary = Vocabulary.parse(vocabularyText)
         let labeler = Labeler(library: library, vocabulary: vocabulary) { prompt, image in try await ClaudeRunner.run(prompt: prompt, imagePath: image) }
         let capturer = SiteCapturer(library: library, probeSource: Resources.text("probe.js"))
         api = TasteAPI(library: library, labeler: labeler, capturer: capturer, vocabulary: vocabulary)
+        api.guide = Guide.parse(vocabularyText)
         saves = BrowserSaves(library: library, api: api, devMode: devMode)
         buildMenu()
         buildWindow()
