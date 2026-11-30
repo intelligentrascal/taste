@@ -33,7 +33,7 @@ The page links `guide/examples.css` and loads `guide/examples.js` before its own
 - `has(id)` says whether an Example ID has a drawing.
 - `tile(id)` gives the markup for a small, inert drawing.
 - `figure(id)` gives the large drawing with its version buttons, Play button or slider, its caption, and the line that says Reduce Motion is on. The word's title and meaning are the page's own.
-- `mount(root)` draws every example inside `root`, including ones added later, and wires the controls. It returns a function that stops it.
+- `mount(root)` wires the version buttons, Play and slider of every figure inside `root`, including figures added later. It draws nothing: the page calls `fit(root)` after each render. It returns a function that stops it.
 - `fit(root)` draws and rescales at once, after the page replaces its markup.
 - `reducedMotion` is true while the Mac's Reduce Motion setting is on.
 

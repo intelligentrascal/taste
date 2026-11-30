@@ -41,7 +41,20 @@ node --test e2e/navigation-check.mjs e2e/capture-check.mjs e2e/addon-package-che
 
 The navigation check clicks through the real Taste interface. The capture check reads painted pixels from a reduced copy of Clay’s consent layout without contacting the site. The guide check opens the Guide from the top bar, searches, browses by lens and A to Z, opens a word with Enter and returns with Escape, and lays the page out at 390 px. It also saves a picture, follows its craft label to the word's page, opens the save from that page and removes a label. The package check loads the add-on in Chromium and reads the background entry from its running service worker.
 
-The examples check loads the Guide's drawn examples into the real Taste page, under its own content rules. Every example draws in every version. Each version button, slider and Play button changes what is drawn or played. Sound starts only on Play. The two draggable examples follow the pointer and the arrow keys. With reduced motion, Play lands on the end at once and says so. The Great Wave loads from the app. It takes about a minute.
+The examples check first opens the Guide from the top bar. It checks that a tile is painted, and that a word page's slider changes its drawing. It also checks that the Guide falls back to plain words when the examples' stylesheet is missing. The rest of the check uses a harness on the same page: a 360 px stage beside the hidden Guide, under the page's own content rules. There, one drawn unit is one pixel, and every example is shown in turn.
+
+On the stage, the check confirms these:
+
+- Every example draws in every version.
+- Each version button, slider position and Play button changes what is drawn or played, and each slider shows its own value.
+- Choosing another version puts a played example back at rest.
+- Sound starts only on Play.
+- The two draggable examples follow the pointer and the arrow keys, and let go when the pointer is lost.
+- With reduced motion, the first frame after Play is already the end pose, and a line says so.
+- Must finish first keeps moving when pressed again, Undo moves focus, and Whole print shows the whole picture once.
+- The Great Wave loads from the app, and a tile is scaled to its width.
+
+It takes about a minute and a half. It runs in Chrome, so it cannot hear sound or prove the Mac app's own web view. Person check 6 covers both.
 
 ## Checks that need a person
 
@@ -50,7 +63,11 @@ The examples check loads the Guide's drawn examples into the real Taste page, un
 3. **Guide examples with Reduce Motion and sound.** Open the Guide, open Easing and press Play. It should move only on the press. Turn on Reduce Motion and press Play again. The example should jump to its end, with a line saying so. Open Pitch and press Play. You should hear a short tone only on the press.
 4. **Live craft labels.** With labels on and a daily limit set, save a public page. Within a minute, craft words from the vocabulary should appear on it. This spends requests from the Claude plan on this Mac.
 5. **A share read on another computer.** Prepare a share of one reference with one copy. Hand only the prepared folder to a reader on another computer. The reader should identify the reference, the part to study and the note without opening Taste. The picture's SHA-256 should match the one in `share.txt`.
-6. **Guide sounds by ear.** In the Guide, open each Sound word, then Game feel, Reward schedule, Pacing and Delight. Press Play in each version. Each should play a short, quiet sound only on the press, and the versions should sound different in the way the example's caption says.
+6. **Guide examples in the Mac app, by ear.** Required before a release that changes the Guide's examples. In Taste itself, not a browser, open the Guide and check that the tiles are drawn.
+   - Open Kerning and move its slider, then open Easing and switch its versions.
+   - Drag the handle in Affordance, then move it with the arrow keys.
+   - Open each Sound word, then Game feel, Reward schedule, Pacing and Delight, and press Play in each version. Each should play a short, quiet sound only on the press. The versions should sound different in the way the example's caption says. Delight's Plain version is silent on purpose.
+   - Narrow the window below 700 px. The examples should shrink with it and stay whole.
 
 ## Interface copy
 
