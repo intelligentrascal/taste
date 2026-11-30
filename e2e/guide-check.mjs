@@ -146,6 +146,9 @@ async function labelledSave(page) {
   await page.click('#open-saved');
   await page.waitForSelector('#label-now');
   await page.click('#label-now');
+  // The Mac app sends change notifications only to its own web view.
+  await page.waitForFunction(async (id) => (await call('get', { id })).reference.labels.length > 0, { polling: 100 }, id);
+  await page.evaluate(id => window.tasteEvent({ type: 'changed', id }), id);
   await page.waitForSelector('#label-kerning');
   return { id, title: await text(page, 'h1'), labels: await page.$$eval('.labelword', buttons => buttons.map(button => button.textContent)) };
 }
