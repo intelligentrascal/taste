@@ -29,13 +29,14 @@ before(async () => {
   });
   await page.goto(`${taste}/ui/index.html`);
   await page.waitForFunction(() => window.TasteExamples);
-  // A harness beside the Guide: one figure at a time on a 360 px stage, so one drawn unit is one pixel.
+  // A harness beside the Guide: one figure at a time on a 362 px stage. The frame's 1 px border sits outside the
+  // drawing, so the drawing is 360 px wide and one drawn unit is one pixel.
   // The first check below opens the same examples through the Guide itself.
   data = await page.evaluate(async () => {
     document.getElementById('app').hidden = true;
     const stage = document.createElement('div');
     stage.id = 'stage';
-    stage.style.cssText = 'width:360px;padding:0;margin:0';
+    stage.style.cssText = 'width:362px;padding:0;margin:0';
     document.body.prepend(stage);
     window.stop = TasteExamples.mount(stage);
     return TasteExamples.load();
@@ -43,7 +44,7 @@ before(async () => {
 });
 after(() => browser?.close());
 
-// Shows one example as a word page would, at 360 px wide so one drawn unit is one pixel.
+// Shows one example as a word page would, with its drawing 360 px wide.
 async function show(id) {
   await page.evaluate((i) => {
     document.getElementById('stage').innerHTML = TasteExamples.figure(i);
@@ -52,6 +53,11 @@ async function show(id) {
   return page.$('#stage [data-ex]');
 }
 const shot = async (host) => Buffer.from(await host.screenshot());
+// The drawing alone, inside the frame's 1 px border, so the frame is never counted as drawn ink.
+const drawn = async (host) => {
+  const b = await host.boundingBox();
+  return Buffer.from(await page.screenshot({ clip: { x: b.x + 1, y: b.y + 1, width: b.width - 2, height: b.height - 2 } }));
+};
 const press = (sel) => page.click(`#stage ${sel}`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // Reads a photograph's pixels in the page (Node has no PNG reader here).
@@ -122,6 +128,13 @@ test('the Guide paints a tile, and its word page answers the slider', async () =
     await settled();
     const tile = await guide.$('#gt-kerning [data-ex]');
     assert.ok(await inked(Buffer.from(await tile.screenshot())) > 200, 'the Kerning tile is painted');
+    // A search hides the tile and clearing it shows it again; the drawing must come back at the tile's width.
+    await guide.type('#gq', 'zzqx');
+    await guide.$eval('#gq', (q) => { q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); });
+    await guide.waitForFunction(() => {
+      const h = document.querySelector('#gt-kerning [data-ex]');
+      return h.offsetParent && Math.abs(h.shadowRoot.querySelector('.d').getBoundingClientRect().width - h.clientWidth) < 0.5;
+    });
     await guide.click('#gt-kerning');
     await guide.waitForFunction(() => document.querySelector('[data-ex-figure="kerning"] [data-ex]')?.shadowRoot?.querySelector('.d'));
     await settled();
@@ -151,13 +164,12 @@ test('without its stylesheet the Guide has no examples, so tiles show the word',
 test('every craft word draws its example in every version, inside a 360 by 200 box', async () => {
   for (const id of ids) {
     const host = await show(id);
-    const box = await host.boundingBox();
-    assert.equal(Math.round(box.width), 360, id);
-    assert.equal(Math.round(box.height), 200, id);
+    assert.deepEqual(await host.evaluate((h) => [h.clientWidth, h.clientHeight]), [360, 200], id);
     const versions = data[id].o ? data[id].o.length : 1;
     for (let v = 0; v < versions; v++) {
       if (data[id].o) await press(`[data-ex-o="${v}"]`);
-      assert.ok(await inked(await shot(host)) > 400, `${id} version ${v} draws something`);
+      // The sparest drawing, Touch target's outlined star in its dashed square, is about 350 clearly drawn pixels.
+      assert.ok(await inked(await drawn(host)) > 200, `${id} version ${v} draws something`);
     }
   }
 });
@@ -207,8 +219,12 @@ test('Play examples stay still until pressed, then move or sound', async () => {
     await wait(250);
     assert.ok(!(await differ(await shot(host), still)), `${id}: nothing moves before Play`);
     const notes = await page.evaluate(() => window.soundStarts);
-    await press('[data-ex-play]');
-    let changed = (await page.evaluate(() => window.soundStarts)) > notes;
+    // Pressed in the page, so the animations it starts are read before any can finish.
+    const started = await page.evaluate(() => {
+      document.querySelector('#stage [data-ex-play]').click();
+      return document.querySelector('#stage [data-ex]').shadowRoot.querySelector('.d').getAnimations({ subtree: true }).length;
+    });
+    let changed = started > 0 || (await page.evaluate(() => window.soundStarts)) > notes;
     // A replayed example can end where it began, so it is watched while it plays.
     for (const ms of [120, 300, 600, 1000]) { if (changed) break; await wait(ms); changed = await differ(await shot(host), still); }
     assert.ok(changed, `${id}: Play moves the drawing or sounds`);
@@ -245,7 +261,6 @@ test('Affordance and Direct manipulation follow the pointer and the arrow keys, 
     await page.mouse.down();
     await page.mouse.move(b.x + b.width / 2 + 30, b.y + b.height / 2, { steps: 4 });
     await page.mouse.up();
-    // The drawing sits inside a 1 px border, so it is drawn at 358/360 and 30 px of pointer is just over 30 units.
     assert.equal(Math.round((await offset())[0]), 30, `${id}: a 30 px drag at full size moves it 30 units`);
     const c = await handle.boundingBox();
     await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
@@ -277,6 +292,16 @@ test('with Reduce Motion on, Play lands on the end at once and a line says so', 
     // Two animation frames: the press is styled in the first and painted by the second.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     assert.ok(!(await differ(await shot(host), end)), 'the first frame after Play is already the end pose');
+    // Repeating keyframes, such as Loop's three beats and Squash and stretch's two, must not run at all.
+    for (const id of with_('p')) {
+      await show(id);
+      const running = await page.evaluate(() => {
+        document.querySelector('#stage [data-ex-play]').click();
+        return document.querySelector('#stage [data-ex]').shadowRoot.querySelector('.d').getAnimations({ subtree: true })
+          .filter((a) => a.playState === 'running').map((a) => a.animationName || a.transitionProperty);
+      });
+      assert.deepEqual(running, [], `${id}: nothing runs after Play`);
+    }
   } finally {
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
   }
@@ -291,6 +316,12 @@ test('the five Great Wave examples show the bundled picture', async () => {
   }
   const loaded = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/great-wave.jpg')).map((e) => e.responseStatus));
   assert.ok(loaded.length > 0 && loaded.every((s) => s === 200), 'the picture loads from the app');
+});
+
+test('the framed example shows its whole drawing inside the frame', async () => {
+  const host = await show('kerning');
+  const [inner, drawn] = await host.evaluate((h) => [h.clientHeight, h.shadowRoot.querySelector('.d').getBoundingClientRect().height]);
+  assert.ok(drawn <= inner + 0.01, `the 9:5 drawing (${drawn} px) fits the frame's inside (${inner} px)`);
 });
 
 test('a tile draws the same example scaled to its width', async () => {
@@ -309,13 +340,14 @@ test('a tile draws the same example scaled to its width', async () => {
 
 test('choosing another version puts a played example back at rest', async () => {
   const host = await show('easing');
+  await press('[data-ex-o="2"]');
   const rest = await shot(host);
+  await press('[data-ex-o="1"]');
   await press('[data-ex-play]');
   await wait(1500);
   await press('[data-ex-o="2"]');
-  await press('[data-ex-o="1"]');
-  await wait(1500);
-  assert.ok(!(await differ(await shot(host), rest)), 'Ease out is back where it started');
+  // Photographed straight after the press: Easing's move takes 0.9 s, so a return that moved would show mid-way.
+  assert.ok(!(await differ(await shot(host), rest)), 'Ease in and out is at rest at once');
 });
 
 test('Must finish first keeps its panel moving when pressed again midway', async () => {
@@ -336,18 +368,19 @@ test('Undo takes focus from Delete, and Delete gets it back', async () => {
   await (await drawing()).evaluate((d) => d.querySelector('[data-on]').focus());
   await page.keyboard.press('Enter');
   assert.equal(await focused(), 'Undo');
-  await wait(300);
-  assert.equal(await (await drawing()).evaluate((d) => getComputedStyle(d.querySelector('.rw')).visibility), 'hidden', 'the deleted row cannot be reached');
+  assert.equal(await (await drawing()).evaluate((d) => d.querySelector('.rw').inert), true, 'the deleted row cannot be reached while it fades');
   await page.keyboard.press('Enter');
   assert.equal(await focused(), 'Delete');
+  assert.equal(await (await drawing()).evaluate((d) => d.querySelector('.rw').inert), false);
 });
 
 test('Whole print shows the whole Great Wave once, with the panel either side', async () => {
   const host = await show('framing');
   await press('[data-ex-o="1"]');
   await wait(700);
-  const columns = await page.evaluate(`(async () => { ${far} const p = await ${pixels(await shot(host))}, w = 360;
-    const inkedAt = (x) => { let n = 0; for (let y = 2; y < 198; y++) if (far(p, (y * w + x) * 4, 255, 250, 240)) n++; return n; };
+  const columns = await page.evaluate(`(async () => { ${far} const p = await ${pixels(await shot(host))}, w = 362;
+    // The photograph includes the 1 px frame, so the drawing's x and y are one pixel in.
+    const inkedAt = (x) => { let n = 0; for (let y = 3; y < 199; y++) if (far(p, (y * w + x + 1) * 4, 255, 250, 240)) n++; return n; };
     return [inkedAt(20), inkedAt(180), inkedAt(340)]; })()`);
   // 720 x 494 fitted to a 200 px height is 291 px wide, so 34 px of panel shows at each side.
   assert.deepEqual([columns[0], columns[2]], [0, 0], 'no repeat or crop reaches the sides');
