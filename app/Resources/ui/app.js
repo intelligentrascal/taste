@@ -804,7 +804,9 @@ app.addEventListener('click', async (e) => {
     switch (t.dataset.do) {
       case 'back': return back();
       case 'home': return home();
-      case 'guide': return openGuide();
+      case 'guide':
+        if (state.page === 'library') state.libraryScroll = scrollY;
+        return openGuide();
       case 'paste': return manualAction('paste');
       case 'choose': return manualAction('chooseFiles');
       case 'retry-save': return manualAction('retryManualSave', { token: state.saveResult.retryToken }, state.saveResult);
