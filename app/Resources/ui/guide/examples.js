@@ -177,7 +177,9 @@
 
   function mount(scope = document) {
     load().then(() => fit(scope));
-    const added = new MutationObserver(() => { if (data) fit(scope); });
+    // Only draws what is new; a drawn example keeps its scale through the ResizeObserver, so typing in a search
+    // field or moving a slider does not measure every drawing again.
+    const added = new MutationObserver(() => { if (data) scope.querySelectorAll('[data-ex]').forEach(draw); });
     added.observe(scope, { childList: true, subtree: true });
     const onClick = (ev) => {
       const t = ev.target.closest('[data-ex-o],[data-ex-play]');
