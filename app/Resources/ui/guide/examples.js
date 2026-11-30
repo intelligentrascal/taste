@@ -166,6 +166,8 @@
       const h = ev.target.closest('.dg');
       if (!h || active != null) return;
       active = ev.pointerId;
+      // In WebKit the mouse press behind a pointer drag still starts a text selection across the page; Chrome does not.
+      ev.preventDefault();
       // The drawing is scaled, so pointer movement is divided by the scale to stay in the 360 x 200 units of data-b.
       const k = d.getBoundingClientRect().width / 360, x0 = ev.clientX, y0 = ev.clientY, bx = px(d, '--dx'), by = px(d, '--dy');
       h.setPointerCapture(ev.pointerId);
