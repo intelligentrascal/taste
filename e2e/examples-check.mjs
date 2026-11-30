@@ -270,7 +270,7 @@ test('Affordance and Direct manipulation follow the pointer and the arrow keys, 
     await page.mouse.move(c.x + c.width / 2 + 900, c.y + c.height / 2, { steps: 4 });
     await page.mouse.up();
     assert.equal((await offset())[0], bounds[1], `${id}: it stops at its edge`);
-    await handle.evaluate((h) => h.focus());
+    // Straight after the drag, with no focus set by the check: the press that grabbed the handle gave it focus.
     await page.keyboard.press('ArrowLeft');
     assert.equal((await offset())[0], bounds[1] - 12, `${id}: the left arrow moves it back`);
   }
