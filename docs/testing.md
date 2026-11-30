@@ -46,12 +46,13 @@ The examples check first opens the Guide from the top bar. It checks that a tile
 On the stage, the check confirms these:
 
 - Every example draws in every version.
-- Each version button, slider position and Play button changes what is drawn or played, and each slider shows its own value.
-- Choosing another version puts a played example back at rest.
+- Each version button and Play button changes what is drawn or played. Each slider is moved to its ends and its middle: the drawing changes at one or more of those positions, and the value shown matches each one.
+- Choosing another version puts a played example straight back at rest, without moving.
 - Sound starts only on Play.
 - The two draggable examples follow the pointer and the arrow keys, and let go when the pointer is lost.
-- With reduced motion, the first frame after Play is already the end pose, and a line says so.
-- Must finish first keeps moving when pressed again, Undo moves focus, and Whole print shows the whole picture once.
+- With reduced motion, the first frame after Play is already the end pose, no Play example runs an animation, and a line says so.
+- Must finish first keeps moving when pressed again, and Undo moves focus and makes the deleted row unreachable at once.
+- Whole print shows the whole picture once, and a framed example shows its whole drawing inside the frame.
 - The Great Wave loads from the app, and a tile is scaled to its width.
 
 It takes about a minute and a half. It runs in Chrome, so it cannot hear sound or prove the Mac app's own web view. Person check 6 covers both.
@@ -63,7 +64,7 @@ It takes about a minute and a half. It runs in Chrome, so it cannot hear sound o
 3. **Guide examples with Reduce Motion and sound.** Open the Guide, open Easing and press Play. It should move only on the press. Turn on Reduce Motion and press Play again. The example should jump to its end, with a line saying so. Open Pitch and press Play. You should hear a short tone only on the press.
 4. **Live craft labels.** With labels on and a daily limit set, save a public page. Within a minute, craft words from the vocabulary should appear on it. This spends requests from the Claude plan on this Mac.
 5. **A share read on another computer.** Prepare a share of one reference with one copy. Hand only the prepared folder to a reader on another computer. The reader should identify the reference, the part to study and the note without opening Taste. The picture's SHA-256 should match the one in `share.txt`.
-6. **Guide examples in the Mac app, by ear.** Required before a release that changes the Guide's examples. In Taste itself, not a browser, open the Guide and check that the tiles are drawn.
+6. **Guide examples in the Mac app, by ear.** In Taste itself, not a browser, open the Guide and check that the tiles are drawn.
    - Open Kerning and move its slider, then open Easing and switch its versions.
    - Drag the handle in Affordance, then move it with the arrow keys.
    - Open each Sound word, then Game feel, Reward schedule, Pacing and Delight, and press Play in each version. Each should play a short, quiet sound only on the press. The versions should sound different in the way the example's caption says. Delight's Plain version is silent on purpose.
