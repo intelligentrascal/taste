@@ -128,8 +128,10 @@ test('the Guide paints a tile, and its word page answers the slider', async () =
     await settled();
     const tile = await guide.$('#gt-kerning [data-ex]');
     assert.ok(await inked(Buffer.from(await tile.screenshot())) > 200, 'the Kerning tile is painted');
-    // A search hides the tile and clearing it shows it again; the drawing must come back at the tile's width.
+    // A tile drawn while a search hides it has no width yet; once the search is cleared it must take the tile's width.
     await guide.type('#gq', 'zzqx');
+    await guide.click('[data-browse="az"]');
+    await guide.waitForSelector('#gs-az');
     await guide.$eval('#gq', (q) => { q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); });
     await guide.waitForFunction(() => {
       const h = document.querySelector('#gt-kerning [data-ex]');
